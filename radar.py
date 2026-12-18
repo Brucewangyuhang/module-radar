@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
-Module Radar (圆盘模块冲突雷达)
-Zero-dependency local Web server, Git/Worktree scanner, conflict engine, and CLI
-for visualizing and preventing multi-agent code modification conflicts.
+Module Radar (圆盘模块冲突雷达) v0.2.0
+Zero-dependency local Web server, full-repo Git/Worktree scanner, conflict engine,
+cross-machine path aligner, C++/interface coupling detector, and CLI.
 """
 
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import queue
@@ -21,10 +22,13 @@ import urllib.request
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 from urllib.parse import urlparse
 
-IGNORED_DIRS = {
+__version__ = "0.2.0"
+
+# Case-insensitive directory names ignored by default (covers JS/Python/Rust/C++/ROS/colcon)
+IGNORED_DIRS_LOWER = {
     ".git",
     "node_modules",
     "__pycache__",
@@ -38,13 +42,26 @@ IGNORED_DIRS = {
     ".nuxt",
     "target",
     "vendor",
+    "coverage",
     ".idea",
     ".vscode",
     ".agents",
     ".agent",
     ".claude",
     ".cursor",
-    "coverage",
+    "log",
+    "logs",
+    "output",
+    "outputs",
+    "third_party",
+    "thirty_party",
+    "3rdparty",
+    "external",
+    "install",
+    "devel",
+    "cmake-build-debug",
+    "cmake-build-release",
+    "localrefactortests",
 }
 
 IGNORED_EXTENSIONS = {
@@ -55,6 +72,9 @@ IGNORED_EXTENSIONS = {
     ".dll",
     ".exe",
     ".bin",
+    ".o",
+    ".a",
+    ".obj",
     ".png",
     ".jpg",
     ".jpeg",
@@ -65,12 +85,22 @@ IGNORED_EXTENSIONS = {
     ".zip",
     ".tar",
     ".gz",
+    ".bz2",
+    ".xz",
+    ".7z",
     ".woff",
     ".woff2",
     ".ttf",
     ".eot",
     ".mp4",
     ".mp3",
+    ".wav",
+    ".bag",
+    ".mcap",
+    ".pcd",
+    ".onnx",
+    ".pt",
+    ".pth",
     ".db",
     ".sqlite",
     ".sqlite3",
@@ -87,24 +117,139 @@ IGNORED_FILENAMES = {
     "poetry.lock",
 }
 
+# Header / IDL / schema extensions that define cross-file contracts
+INTERFACE_EXTENSIONS = {
+    ".h",
+    ".hpp",
+    ".hh",
+    ".hxx",
+    ".inl",
+    ".proto",
+    ".idl",
+    ".msg",
+    ".srv",
+    ".action",
+    ".graphql",
+}
+
 WRAPPER_DIRS = {"src", "lib", "app", "packages", "apps", "pkg", "internal"}
 WHOLE_FILE_END = 999_999
+MAX_LINE_COUNT_BYTES = 2_000_000
 
 
-def normalize_rel_path(path_str: str, project_root: Optional[Path] = None) -> str:
-    """Normalize a file path to forward-slash path relative to project_root."""
-    cleaned = path_str.strip()
+def is_interface_file(rel_path: str) -> bool:
+    low = rel_path.lower()
+    if low.endswith(".d.ts"):
+        return True
+    return Path(low).suffix in INTERFACE_EXTENSIONS
+
+
+def interface_stem_key(rel_path: str) -> str:
+    """
+    Compute module + filename stem key so C++ pairs like
+    `planner/include/astar.hpp` and `planner/src/astar.cpp` match on `(planner, astar)`.
+    """
+    parts = rel_path.split("/")
+    mod = parts[0] if len(parts) > 1 else "root"
+    name = parts[-1]
+    if name.lower().endswith(".d.ts"):
+        stem = name[:-5]
+    else:
+        stem = Path(name).stem
+    return f"{mod}::{stem.lower()}"
+
+
+def normalize_rel_path(
+    path_str: str,
+    project_root: Optional[Path] = None,
+    known_paths: Optional[Set[str]] = None,
+) -> str:
+    """
+    Normalize a file path to forward-slash path relative to project_root.
+    Handles cross-machine absolute paths (e.g. Mac `/Users/me/work/repo/a/b.cpp`
+    sent to a Linux server rooted at `/home/dev/repo`) via known-path suffix
+    matching and project-folder-name anchoring.
+    """
+    cleaned = path_str.strip().replace("\\", "/")
     if project_root is not None:
-        try:
-            p = Path(cleaned)
-            if p.is_absolute():
-                cleaned = str(p.resolve().relative_to(project_root.resolve()))
-        except ValueError:
-            pass
-    cleaned = cleaned.replace("\\", "/")
+        root_resolved = project_root.resolve()
+        root_posix = str(root_resolved).replace("\\", "/").rstrip("/")
+        if cleaned == root_posix:
+            return ""
+        if cleaned.startswith(root_posix + "/"):
+            cleaned = cleaned[len(root_posix) + 1 :]
+        else:
+            try:
+                p = Path(path_str.strip())
+                if p.is_absolute():
+                    cleaned = str(p.resolve().relative_to(root_resolved)).replace("\\", "/")
+            except (ValueError, OSError):
+                pass
+
+    # Cross-machine absolute path alignment (e.g. /Users/.../plan_control/planner/a.cpp)
+    is_still_abs = cleaned.startswith("/") or bool(re.match(r"^[A-Za-z]:/", cleaned))
+    if is_still_abs:
+        if known_paths:
+            # Find longest exact path-boundary suffix match in known repository files
+            best_match = ""
+            for kp in known_paths:
+                if cleaned.endswith("/" + kp) and len(kp) > len(best_match):
+                    best_match = kp
+            if best_match:
+                return best_match
+
+        if project_root is not None:
+            anchor = f"/{project_root.resolve().name}/"
+            idx = cleaned.rfind(anchor)
+            if idx != -1:
+                cleaned = cleaned[idx + len(anchor) :]
+
+    cleaned = re.sub(r"^[A-Za-z]:/", "", cleaned)
     while cleaned.startswith("./"):
         cleaned = cleaned[2:]
     return cleaned.strip("/")
+
+
+def load_radarignore_patterns(project_root: Path, extra_excludes: Optional[List[str]] = None) -> List[str]:
+    patterns: List[str] = []
+    ignore_file = project_root / ".radarignore"
+    if ignore_file.is_file():
+        try:
+            for raw in ignore_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw.strip()
+                if line and not line.startswith("#"):
+                    patterns.append(line.strip("/"))
+        except OSError:
+            pass
+    if extra_excludes:
+        for item in extra_excludes:
+            for token in item.split(","):
+                tok = token.strip().strip("/")
+                if tok:
+                    patterns.append(tok)
+    return patterns
+
+
+def should_ignore_rel_path(rel_path: str, custom_patterns: List[str]) -> bool:
+    if not rel_path:
+        return True
+    parts = rel_path.split("/")
+    fname = parts[-1]
+    if fname in IGNORED_FILENAMES or fname.startswith("."):
+        return True
+    for dir_seg in parts[:-1]:
+        if dir_seg.startswith(".") or dir_seg.lower() in IGNORED_DIRS_LOWER:
+            return True
+    ext = Path(fname).suffix.lower()
+    if ext in IGNORED_EXTENSIONS:
+        return True
+    for pat in custom_patterns:
+        pat_low = pat.lower()
+        if any(seg.lower() == pat_low for seg in parts[:-1]):
+            return True
+        if fnmatch.fnmatch(rel_path.lower(), pat_low) or fnmatch.fnmatch(fname.lower(), pat_low):
+            return True
+    return False
 
 
 def parse_line_ranges(spec: Any) -> List[Tuple[int, int]]:
@@ -136,10 +281,10 @@ def parse_line_ranges(spec: Any) -> List[Tuple[int, int]]:
         if not token:
             continue
         if "-" in token:
-             pieces = token.split("-", 1)
-             s = max(1, int(pieces[0].strip().lstrip("l")))
-             e = max(1, int(pieces[1].strip().lstrip("l")))
-             parsed.append((min(s, e), max(s, e)))
+            pieces = token.split("-", 1)
+            s = max(1, int(pieces[0].strip().lstrip("l")))
+            e = max(1, int(pieces[1].strip().lstrip("l")))
+            parsed.append((min(s, e), max(s, e)))
         else:
             line = max(1, int(token))
             parsed.append((line, line))
@@ -162,7 +307,6 @@ def merge_ranges(ranges: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
 
 
 def format_ranges(ranges: List[List[int]] | List[Tuple[int, int]]) -> str:
-    """Format intervals into compact human-readable string like 'L40-68, L90-105'."""
     parts = []
     for s, e in ranges:
         if e >= WHOLE_FILE_END:
@@ -260,47 +404,135 @@ def classify_module_status(file_statuses: List[Dict[str, Any]]) -> Dict[str, Any
         {ag for fs in file_statuses for ag in fs.get("agents", [])}
     )
     if not all_agents:
-        return {"state": "none", "agents": []}
+        return {"state": "none", "agents": [], "interface_coupled": False}
+
+    edited_interfaces = [
+        fs["path"]
+        for fs in file_statuses
+        if fs.get("state") != "none" and fs.get("is_interface")
+    ]
+    interface_coupled = bool(edited_interfaces and len(all_agents) >= 2)
+
     if any(fs.get("state") == "red" for fs in file_statuses):
-        return {"state": "red", "agents": all_agents}
+        return {
+            "state": "red",
+            "agents": all_agents,
+            "interface_coupled": interface_coupled,
+            "edited_interfaces": edited_interfaces,
+        }
     if any(fs.get("state") == "blue" for fs in file_statuses) or len(all_agents) >= 2:
-        return {"state": "blue", "agents": all_agents}
-    return {"state": "green", "agents": all_agents}
+        return {
+            "state": "blue",
+            "agents": all_agents,
+            "interface_coupled": interface_coupled,
+            "edited_interfaces": edited_interfaces,
+        }
+    return {
+        "state": "green",
+        "agents": all_agents,
+        "interface_coupled": False,
+        "edited_interfaces": edited_interfaces,
+    }
+
+
+def _fast_count_lines(full_path: Path) -> int:
+    try:
+        st = full_path.stat()
+        if st.st_size == 0:
+            return 1
+        if st.st_size > MAX_LINE_COUNT_BYTES:
+            return max(1, st.st_size // 45)
+        with full_path.open("rb") as fh:
+            data = fh.read()
+            return max(1, data.count(b"\n") + (0 if data.endswith(b"\n") else 1))
+    except OSError:
+        return 50
+
+
+def _run_git(cwd: Path, args: List[str], timeout: float = 4.0) -> Optional[str]:
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        if proc.returncode == 0:
+            return proc.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
+def _list_repo_files_via_git(project_root: Path) -> Optional[List[str]]:
+    """
+    Use `git ls-files -z --cached --others --exclude-standard` when inside a Git worktree
+    so `.gitignore` rules are honored natively at C speed without truncation.
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            cwd=str(project_root),
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return None
+        raw = proc.stdout.decode("utf-8", errors="ignore")
+        return sorted(
+            normalize_rel_path(entry)
+            for entry in raw.split("\0")
+            if entry.strip()
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
 
 
 def scan_project_modules(
-    project_root: Path, max_files: int = 180
+    project_root: Path,
+    max_files: int = 0,
+    extra_excludes: Optional[List[str]] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
-    Scan project_root into a clean 2-ring hierarchy (Modules -> Files).
-    Automatically unwraps common single-root wrapper folders like `src/` so inner
-    ring sectors reflect real domain modules (`src/auth`, `src/api`, etc.).
+    Full-repository module scanner (no arbitrary 180-file truncation by default;
+    pass max_files > 0 only if an explicit cap is desired).
+    Honors `.gitignore` (via `git ls-files`), `.radarignore`, and `IGNORED_DIRS_LOWER`.
     """
-    collected: List[Tuple[str, int]] = []
     root = project_root.resolve()
+    custom_patterns = load_radarignore_patterns(root, extra_excludes)
+    collected: List[Tuple[str, int]] = []
 
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(
-            d for d in dirnames if d not in IGNORED_DIRS and not d.startswith(".")
-        )
-        for fname in sorted(filenames):
-            if fname in IGNORED_FILENAMES or fname.startswith("."):
+    git_paths = _list_repo_files_via_git(root)
+    if git_paths is not None:
+        for rel_path in git_paths:
+            if should_ignore_rel_path(rel_path, custom_patterns):
                 continue
-            ext = Path(fname).suffix.lower()
-            if ext in IGNORED_EXTENSIONS:
+            full_path = root / rel_path
+            if not full_path.is_file():
                 continue
-            full_path = Path(dirpath) / fname
-            rel_path = normalize_rel_path(str(full_path.relative_to(root)))
-            try:
-                with full_path.open("rb") as fh:
-                    line_count = max(1, sum(1 for _ in fh))
-            except OSError:
-                line_count = 50
-            collected.append((rel_path, line_count))
-            if len(collected) >= max_files:
+            collected.append((rel_path, _fast_count_lines(full_path)))
+            if max_files > 0 and len(collected) >= max_files:
                 break
-        if len(collected) >= max_files:
-            break
+    else:
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = sorted(
+                d
+                for d in dirnames
+                if not d.startswith(".") and d.lower() not in IGNORED_DIRS_LOWER
+            )
+            for fname in sorted(filenames):
+                full_path = Path(dirpath) / fname
+                rel_path = normalize_rel_path(str(full_path.relative_to(root)))
+                if should_ignore_rel_path(rel_path, custom_patterns):
+                    continue
+                collected.append((rel_path, _fast_count_lines(full_path)))
+                if max_files > 0 and len(collected) >= max_files:
+                    break
+            if max_files > 0 and len(collected) >= max_files:
+                break
 
     if not collected:
         collected = [("README.md", 50)]
@@ -313,7 +545,7 @@ def scan_project_modules(
         for fp in first_parts:
             top_counts[fp] = top_counts.get(fp, 0) + 1
         dominant, count = max(top_counts.items(), key=lambda kv: kv[1])
-        if dominant in WRAPPER_DIRS and count >= max(2, int(len(collected) * 0.6)):
+        if dominant in WRAPPER_DIRS and count >= max(2, int(len(collected) * 0.65)):
             unwrap_prefix = dominant
 
     modules_map: Dict[str, List[Tuple[str, int]]] = {}
@@ -336,6 +568,7 @@ def scan_project_modules(
     for mod_id in sorted_mod_ids:
         items = modules_map[mod_id]
         label = mod_id.split("/")[-1] if mod_id != "root" else "(root)"
+        mod_prefix = "" if mod_id == "root" else (mod_id + "/")
         modules_out.append(
             {
                 "id": mod_id,
@@ -344,12 +577,17 @@ def scan_project_modules(
             }
         )
         for rel_path, line_count in items:
+            inner = rel_path[len(mod_prefix) :] if mod_prefix and rel_path.startswith(mod_prefix) else rel_path
+            inner_parts = inner.split("/")
+            sub_group = inner_parts[0] if len(inner_parts) > 1 else "(direct)"
             files_out.append(
                 {
                     "id": rel_path,
                     "path": rel_path,
                     "label": Path(rel_path).name,
                     "module": mod_id,
+                    "sub_group": sub_group,
+                    "is_interface": is_interface_file(rel_path),
                     "total_lines": line_count,
                 }
             )
@@ -357,33 +595,16 @@ def scan_project_modules(
     return modules_out, files_out
 
 
-def _run_git(cwd: Path, args: List[str]) -> Optional[str]:
-    try:
-        proc = subprocess.run(
-            ["git", *args],
-            cwd=str(cwd),
-            capture_output=True,
-            text=True,
-            timeout=4,
-            check=False,
-        )
-        if proc.returncode == 0:
-            return proc.stdout
-    except (OSError, subprocess.TimeoutExpired):
-        pass
-    return None
-
-
 def scan_git_worktrees_changes(
     project_root: Path,
-) -> List[Tuple[str, Path, Dict[str, List[Tuple[int, int]]]]]:
+) -> Tuple[bool, List[Tuple[str, Path, Dict[str, List[Tuple[int, int]]]]]]:
     """
     Discover uncommitted file hunks in project_root AND all linked `git worktree`s.
-    Returns list of (worktree_label, worktree_path, {rel_file: [(start, end), ...]}).
+    Returns (is_git_repo, [(worktree_label, worktree_path, {rel_file: [(start, end), ...]})]).
     """
     inside = _run_git(project_root, ["rev-parse", "--is-inside-work-tree"])
     if not inside or inside.strip() != "true":
-        return []
+        return False, []
 
     worktrees: List[Tuple[str, Path]] = []
     wt_raw = _run_git(project_root, ["worktree", "list", "--porcelain"])
@@ -414,27 +635,40 @@ def scan_git_worktrees_changes(
             diff_out = _run_git(wt_path, ["diff", "-U0"]) or ""
         ranges_map = parse_unified_diff_ranges(diff_out)
         results.append((label, wt_path, ranges_map))
-    return results
+    return True, results
 
 
 class RadarEngine:
-    """Thread-safe state container & real-time conflict calculator."""
+    """Thread-safe state container, TTL manager, and real-time conflict calculator."""
 
-    def __init__(self, project_root: Path, buffer_lines: int = 0) -> None:
+    def __init__(
+        self,
+        project_root: Path,
+        buffer_lines: int = 0,
+        extra_excludes: Optional[List[str]] = None,
+        intent_ttl: int = 300,
+        edit_ttl: int = 1800,
+        auto_clear_clean: bool = True,
+    ) -> None:
         self.project_root = project_root.resolve()
         self.buffer_lines = buffer_lines
+        self.extra_excludes = extra_excludes or []
+        self.intent_ttl = intent_ttl
+        self.edit_ttl = edit_ttl
+        self.auto_clear_clean = auto_clear_clean
+
         self._lock = threading.RLock()
-        # Manual/Agent reported edits keyed by (file_path, agent_name)
         self._agent_edits: Dict[Tuple[str, str], Dict[str, Any]] = {}
-        # Auto-detected git/worktree edits keyed by (file_path, agent_name)
         self._git_edits: Dict[Tuple[str, str], Dict[str, Any]] = {}
         self._demo_edits: Dict[Tuple[str, str], Dict[str, Any]] = {}
         self._demo_active = False
         self._timeline: List[Dict[str, Any]] = []
         self._modules: List[Dict[str, Any]] = []
         self._files: List[Dict[str, Any]] = []
+        self._known_paths: Set[str] = set()
         self._subscribers: List[queue.Queue[str]] = []
         self._version = 0
+
         self.refresh_project_tree(notify=False)
         self.refresh_git_state(notify=False)
 
@@ -477,29 +711,78 @@ class RadarEngine:
             "level": level,
         }
         self._timeline.insert(0, entry)
-        del self._timeline[40:]
+        del self._timeline[50:]
 
     def refresh_project_tree(self, notify: bool = True) -> None:
-        modules, files = scan_project_modules(self.project_root)
+        modules, files = scan_project_modules(
+            self.project_root,
+            max_files=0,
+            extra_excludes=self.extra_excludes,
+        )
         with self._lock:
             if modules != self._modules or files != self._files:
                 self._modules = modules
                 self._files = files
+                self._known_paths = {f["path"] for f in files}
                 if notify:
                     self._broadcast()
 
-    def refresh_git_state(self, notify: bool = True) -> None:
-        wt_changes = scan_git_worktrees_changes(self.project_root)
-        new_git_edits: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    def _prune_stale_edits_locked(
+        self, now: float, primary_dirty_files: Optional[Set[str]]
+    ) -> bool:
+        changed = False
+        for key in list(self._agent_edits.keys()):
+            rel_file, ag = key
+            entry = self._agent_edits[key]
+            age = now - float(entry.get("ts", now))
+            mode = entry.get("mode", "intent")
+            same_host = bool(entry.get("same_host", True))
 
+            if mode == "intent" and self.intent_ttl > 0 and age > self.intent_ttl:
+                del self._agent_edits[key]
+                self._add_event(ag, "预申报超时释放", rel_file, f"超过 {self.intent_ttl}s 未落盘自动释放", "none")
+                changed = True
+                continue
+
+            if mode == "applied" and self.edit_ttl > 0 and age > self.edit_ttl:
+                del self._agent_edits[key]
+                self._add_event(ag, "会话超时淡出", rel_file, f"超过 {self.edit_ttl}s 无新改动自动归零", "none")
+                changed = True
+                continue
+
+            # Auto-clear same-host applied edits once committed or restored clean in Git
+            if (
+                self.auto_clear_clean
+                and same_host
+                and mode == "applied"
+                and age > 15.0
+                and primary_dirty_files is not None
+                and rel_file not in primary_dirty_files
+            ):
+                del self._agent_edits[key]
+                self._add_event(ag, "已提交/恢复干净", rel_file, "Git 工作树已干净，自动熄灯", "none")
+                changed = True
+
+        return changed
+
+    def refresh_git_state(self, notify: bool = True) -> None:
+        is_git, wt_changes = scan_git_worktrees_changes(self.project_root)
+        new_git_edits: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        primary_dirty: Optional[Set[str]] = set() if is_git else None
+
+        for label, wt_path, ranges_map in wt_changes:
+            if wt_path.resolve() == self.project_root and primary_dirty is not None:
+                primary_dirty.update(ranges_map.keys())
+
+        now = time.time()
         with self._lock:
+            pruned = self._prune_stale_edits_locked(now, primary_dirty)
             claimed_in_main = {f for (f, _ag) in self._agent_edits.keys()}
 
         for label, wt_path, ranges_map in wt_changes:
             is_primary = wt_path.resolve() == self.project_root
             for rel_file, rngs in ranges_map.items():
                 if is_primary and rel_file in claimed_in_main:
-                    # Already explicitly attributed to a named Agent in main workspace
                     continue
                 agent_id = "local-git" if is_primary else f"worktree:{label}"
                 summary = (
@@ -517,10 +800,11 @@ class RadarEngine:
                 }
 
         with self._lock:
-            if new_git_edits != self._git_edits:
+            git_changed = new_git_edits != self._git_edits
+            if git_changed:
                 self._git_edits = new_git_edits
-                if notify:
-                    self._broadcast()
+            if (pruned or git_changed) and notify:
+                self._broadcast()
 
     def auto_detect_file_ranges(self, rel_file: str) -> List[Tuple[int, int]]:
         diff_out = _run_git(self.project_root, ["diff", "-U0", "HEAD", "--", rel_file])
@@ -531,12 +815,7 @@ class RadarEngine:
             return parsed[rel_file]
         full = self.project_root / rel_file
         if full.is_file():
-            try:
-                with full.open("rb") as fh:
-                    total = max(1, sum(1 for _ in fh))
-                return [(1, total)]
-            except OSError:
-                pass
+            return [(1, _fast_count_lines(full))]
         return [(1, WHOLE_FILE_END)]
 
     def record_edit(
@@ -546,8 +825,11 @@ class RadarEngine:
         lines_spec: Any = "all",
         summary: str = "",
         mode: str = "intent",
+        same_host: bool = True,
     ) -> Dict[str, Any]:
-        rel_file = normalize_rel_path(file_path, self.project_root)
+        with self._lock:
+            rel_file = normalize_rel_path(file_path, self.project_root, self._known_paths)
+
         if str(lines_spec).strip().lower() == "auto":
             tuples = self.auto_detect_file_ranges(rel_file)
         else:
@@ -555,14 +837,12 @@ class RadarEngine:
         ranges = [[s, e] for s, e in tuples]
 
         with self._lock:
-            # Ensure target file appears on the disc even if newly created
-            known_paths = {f["path"] for f in self._files}
-            if rel_file not in known_paths:
+            if rel_file not in self._known_paths:
                 self.refresh_project_tree(notify=False)
-                known_paths = {f["path"] for f in self._files}
-                if rel_file not in known_paths:
+                if rel_file not in self._known_paths:
                     parts = rel_file.split("/")
                     mod_id = parts[0] if len(parts) > 1 else "root"
+                    sub_group = parts[1] if len(parts) > 2 else "(direct)"
                     if not any(m["id"] == mod_id for m in self._modules):
                         self._modules.append(
                             {
@@ -577,9 +857,15 @@ class RadarEngine:
                             "path": rel_file,
                             "label": Path(rel_file).name,
                             "module": mod_id,
-                            "total_lines": max(120, ranges[-1][1] if ranges[-1][1] < WHOLE_FILE_END else 120),
+                            "sub_group": sub_group,
+                            "is_interface": is_interface_file(rel_file),
+                            "total_lines": max(
+                                120,
+                                ranges[-1][1] if ranges[-1][1] < WHOLE_FILE_END else 120,
+                            ),
                         }
                     )
+                    self._known_paths.add(rel_file)
 
             self._agent_edits[(rel_file, agent)] = {
                 "agent": agent,
@@ -587,9 +873,10 @@ class RadarEngine:
                 "ranges": ranges,
                 "summary": summary or ("预申报修改区间" if mode == "intent" else "已更新代码区间"),
                 "mode": mode,
+                "same_host": same_host,
+                "ts": time.time(),
                 "updated_at": time.strftime("%H:%M:%S"),
             }
-            # Remove fallback unclaimed local-git entry for this file if present
             self._git_edits.pop((rel_file, "local-git"), None)
 
             file_eval = self._evaluate_single_file_locked(rel_file)
@@ -610,11 +897,14 @@ class RadarEngine:
     def clear_edits(
         self, agent: Optional[str] = None, file_path: Optional[str] = None
     ) -> int:
-        rel_file = normalize_rel_path(file_path, self.project_root) if file_path else None
-        removed = 0
         with self._lock:
-            keys = list(self._agent_edits.keys())
-            for f, ag in keys:
+            rel_file = (
+                normalize_rel_path(file_path, self.project_root, self._known_paths)
+                if file_path
+                else None
+            )
+            removed = 0
+            for f, ag in list(self._agent_edits.keys()):
                 if (agent is None or ag == agent) and (rel_file is None or f == rel_file):
                     del self._agent_edits[(f, ag)]
                     removed += 1
@@ -627,7 +917,7 @@ class RadarEngine:
                     "none",
                 )
                 self._broadcast()
-        return removed
+            return removed
 
     def reset_all(self) -> None:
         with self._lock:
@@ -643,27 +933,38 @@ class RadarEngine:
             self._demo_active = enabled
             self._demo_edits.clear()
             if enabled:
-                files = [f["path"] for f in self._files]
-                f0 = files[0] if len(files) > 0 else "src/core.py"
-                f1 = files[1] if len(files) > 1 else f0
-                f2 = files[2] if len(files) > 2 else f0
-                f3 = files[3] if len(files) > 3 else f1
+                # Pick files across distinct modules if possible so the demo showcases full disc lighting
+                by_mod: Dict[str, List[str]] = {}
+                for f in self._files:
+                    by_mod.setdefault(f["module"], []).append(f["path"])
+                mod_keys = list(by_mod.keys())
+                picks: List[str] = []
+                for mk in mod_keys:
+                    picks.append(by_mod[mk][0])
+                for f in self._files:
+                    if f["path"] not in picks:
+                        picks.append(f["path"])
+                    if len(picks) >= 4:
+                        break
+
+                f0 = picks[0] if len(picks) > 0 else "src/core.py"
+                f1 = picks[1] if len(picks) > 1 else f0
+                f2 = picks[2] if len(picks) > 2 else f0
+                f3 = picks[3] if len(picks) > 3 else f1
 
                 demo_items = [
-                    # RED conflict on f0 (overlapping lines 25..48 vs 36..62)
-                    ("claude-code", f0, [[25, 48]], "重构核心鉴权签名与异常处理", "applied"),
-                    ("cursor-agent", f0, [[36, 62]], "修改同一函数返回值结构 (重叠行冲突!)", "intent"),
-                    # BLUE compatible edit on f1 (isolated line blocks 10..24 vs 72..96)
-                    ("cursor-agent", f1, [[10, 24]], "顶部新增路由/配置项声明", "applied"),
-                    ("antigravity", f1, [[72, 96]], "底部追加独立辅助工具函数 (无冲突兼容)", "applied"),
+                    ("mac:claude-code", f0, [[25, 48]], "重构核心接口签名与异常处理", "applied"),
+                    ("122:cursor-agent", f0, [[36, 62]], "修改同一函数返回结构 (跨机重叠行冲突!)", "intent"),
+                    ("122:cursor-agent", f1, [[10, 24]], "顶部新增配置项与常量声明", "applied"),
+                    ("mac:antigravity", f1, [[72, 96]], "底部追加独立辅助函数 (同文件无冲突兼容)", "applied"),
                 ]
-                if f2 != f0 and f2 != f1:
+                if f2 not in (f0, f1):
                     demo_items.append(
-                        ("antigravity", f2, [[12, 40]], "独立模块新增视图渲染逻辑", "applied")
+                        ("mac:antigravity", f2, [[12, 40]], "独立模块更新状态渲染逻辑", "applied")
                     )
                 if f3 not in (f0, f1, f2):
                     demo_items.append(
-                        ("claude-code", f3, [[5, 28]], "补充边缘单元测试用例", "applied")
+                        ("mac:claude-code", f3, [[5, 28]], "补充边缘回归测试用例", "applied")
                     )
 
                 for ag, fp, rngs, summ, mode in demo_items:
@@ -679,7 +980,7 @@ class RadarEngine:
                     "demo",
                     "开启多 Agent 演示",
                     f0,
-                    "已注入 Claude Code / Cursor / Antigravity 协同与冲突模拟数据",
+                    "已注入跨机器多 Agent 协同与重叠冲突模拟数据",
                     "red",
                 )
             else:
@@ -706,6 +1007,7 @@ class RadarEngine:
             files_data: List[Dict[str, Any]] = []
             mod_children: Dict[str, List[Dict[str, Any]]] = {}
             agents_summary: Dict[str, Dict[str, Any]] = {}
+            stem_groups: Dict[str, List[Dict[str, Any]]] = {}
 
             for f in self._files:
                 ev = self._evaluate_single_file_locked(f["path"])
@@ -715,9 +1017,12 @@ class RadarEngine:
                     "agents": ev["agents"],
                     "edits": ev["edits"],
                     "conflicts": ev["conflicts"],
+                    "coupling_warnings": [],
                 }
                 files_data.append(item)
                 mod_children.setdefault(f["module"], []).append(item)
+                if ev["state"] != "none":
+                    stem_groups.setdefault(interface_stem_key(f["path"]), []).append(item)
 
                 for ed in ev["edits"]:
                     ag = ed["agent"]
@@ -728,24 +1033,45 @@ class RadarEngine:
                     if ev["state"] == "red":
                         info["conflicts"] += 1
 
+            # Detect C++ / TS header-implementation stem coupling across distinct agents
+            for _stem, group in stem_groups.items():
+                if len(group) < 2:
+                    continue
+                has_iface = any(g.get("is_interface") for g in group)
+                distinct_ags = sorted({ag for g in group for ag in g.get("agents", [])})
+                if has_iface and len(distinct_ags) >= 2:
+                    peers = ", ".join(Path(g["path"]).name for g in group)
+                    msg = f"头文件/实现并行耦合 ({peers})，参与方: {', '.join(distinct_ags)}"
+                    for g in group:
+                        g["coupling_warnings"].append(msg)
+
             modules_data: List[Dict[str, Any]] = []
             for m in self._modules:
                 children = mod_children.get(m["id"], [])
                 mst = classify_module_status(children)
+                warnings: List[str] = []
+                if mst.get("interface_coupled"):
+                    ifaces = ", ".join(Path(p).name for p in mst.get("edited_interfaces", [])[:3])
+                    warnings.append(f"接口/契约文件变更 ({ifaces})，同模块多 Agent 并行请注意签名兼容")
                 modules_data.append(
                     {
                         **m,
                         "state": mst["state"],
                         "agents": mst["agents"],
+                        "interface_coupled": mst["interface_coupled"],
+                        "coupling_warnings": warnings,
                     }
                 )
 
-            counts = {"green": 0, "blue": 0, "red": 0, "none": 0}
+            counts = {"green": 0, "blue": 0, "red": 0, "none": 0, "coupled": 0}
             for fd in files_data:
                 counts[fd["state"]] = counts.get(fd["state"], 0) + 1
+                if fd["coupling_warnings"]:
+                    counts["coupled"] += 1
 
             return {
                 "version": self._version,
+                "radar_version": __version__,
                 "project_name": self.project_root.name,
                 "project_root": str(self.project_root),
                 "demo_active": self._demo_active,
@@ -762,7 +1088,6 @@ def make_http_handler(engine: RadarEngine, web_html_path: Path):
         protocol_version = "HTTP/1.1"
 
         def log_message(self, fmt: str, *args: Any) -> None:
-            # Keep server stdout concise
             return
 
         def _send_json(self, data: Any, status: int = 200) -> None:
@@ -846,12 +1171,20 @@ def make_http_handler(engine: RadarEngine, web_html_path: Path):
                 lines = payload.get("lines", "all")
                 summary = str(payload.get("summary") or "").strip()
                 mode = "intent" if parsed.path == "/api/claim" else "applied"
+                client_ip = self.client_address[0] if self.client_address else "127.0.0.1"
+                same_host = bool(
+                    payload.get(
+                        "same_host",
+                        client_ip in ("127.0.0.1", "::1", "localhost"),
+                    )
+                )
                 result = engine.record_edit(
                     agent=agent,
                     file_path=file_p,
                     lines_spec=lines,
                     summary=summary,
                     mode=mode,
+                    same_host=same_host,
                 )
                 self._send_json(result)
                 return
@@ -897,7 +1230,9 @@ def start_watcher_thread(engine: RadarEngine, interval: float = 2.0) -> threadin
     return t
 
 
-def api_request(server_url: str, method: str, path: str, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def api_request(
+    server_url: str, method: str, path: str, data: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
     url = server_url.rstrip("/") + path
     body = json.dumps(data).encode("utf-8") if data is not None else None
     req = urllib.request.Request(
@@ -911,11 +1246,46 @@ def api_request(server_url: str, method: str, path: str, data: Optional[Dict[str
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.URLError as exc:
         print(
-            f"[module-radar] 无法连接本地雷达服务 ({server_url}): {exc}\n"
+            f"[module-radar] 无法连接雷达服务 ({server_url}): {exc}\n"
             f"请先启动服务: python3 radar.py serve --project <项目路径>",
             file=sys.stderr,
         )
         sys.exit(1)
+
+
+def resolve_local_client_file_and_lines(file_arg: str, lines_arg: str) -> Tuple[str, Any]:
+    """
+    On the CLI client machine, convert file_arg to a Git-repo-relative path and
+    resolve `--lines auto` locally so remote radar servers (e.g. 192.168.50.122)
+    receive accurate relative paths and line intervals even before `git push`.
+    """
+    p = Path(file_arg)
+    search_dir = (p.parent if p.is_absolute() else Path.cwd() / p.parent).resolve()
+    if not search_dir.exists():
+        search_dir = Path.cwd().resolve()
+
+    top = _run_git(search_dir, ["rev-parse", "--show-toplevel"])
+    rel_file = normalize_rel_path(file_arg)
+    repo_root: Optional[Path] = None
+    if top and top.strip():
+        repo_root = Path(top.strip()).resolve()
+        abs_target = (p if p.is_absolute() else (Path.cwd() / p)).resolve()
+        rel_file = normalize_rel_path(str(abs_target), repo_root)
+
+    resolved_lines: Any = lines_arg
+    if str(lines_arg).strip().lower() == "auto" and repo_root is not None:
+        diff_out = _run_git(repo_root, ["diff", "-U0", "HEAD", "--", rel_file])
+        if diff_out is None:
+            diff_out = _run_git(repo_root, ["diff", "-U0", "--", rel_file]) or ""
+        parsed = parse_unified_diff_ranges(diff_out)
+        if rel_file in parsed:
+            resolved_lines = [[s, e] for s, e in parsed[rel_file]]
+        else:
+            full = repo_root / rel_file
+            if full.is_file():
+                resolved_lines = [[1, _fast_count_lines(full)]]
+
+    return rel_file, resolved_lines
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -925,18 +1295,28 @@ def cmd_serve(args: argparse.Namespace) -> int:
         return 1
 
     web_html = Path(__file__).resolve().parent / "web" / "index.html"
-    engine = RadarEngine(project_root=project_root, buffer_lines=args.buffer_lines)
+    excludes = [args.exclude] if args.exclude else []
+    engine = RadarEngine(
+        project_root=project_root,
+        buffer_lines=args.buffer_lines,
+        extra_excludes=excludes,
+        intent_ttl=args.intent_ttl,
+        edit_ttl=args.edit_ttl,
+        auto_clear_clean=not args.no_auto_clear_clean,
+    )
     if args.demo:
         engine.set_demo_mode(True)
     start_watcher_thread(engine, interval=2.0)
 
+    snap = engine.get_state_snapshot()
     handler_cls = make_http_handler(engine, web_html)
     server = ThreadingHTTPServer((args.host, args.port), handler_cls)
-    print(f"============================================================")
-    print(f"  Module Radar (圆盘模块冲突雷达) 已启动")
+    print("============================================================")
+    print(f"  Module Radar v{__version__} (圆盘模块冲突雷达) 已启动")
     print(f"  监控项目 : {project_root}")
+    print(f"  索引规模 : {len(snap['modules'])} 个模块 / {len(snap['files'])} 个文件")
     print(f"  监控面板 : http://{args.host}:{args.port}")
-    print(f"============================================================")
+    print("============================================================")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -967,42 +1347,54 @@ def _print_claim_or_report_result(res: Dict[str, Any]) -> int:
     return 0
 
 
+def _is_local_server(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return host in ("127.0.0.1", "localhost", "::1")
+
+
 def cmd_claim(args: argparse.Namespace) -> int:
+    rel_file, resolved_lines = resolve_local_client_file_and_lines(args.file, args.lines)
     res = api_request(
         args.server,
         "POST",
         "/api/claim",
         {
             "agent": args.agent,
-            "file": args.file,
-            "lines": args.lines,
+            "file": rel_file,
+            "lines": resolved_lines,
             "summary": args.summary,
+            "same_host": _is_local_server(args.server),
         },
     )
     return _print_claim_or_report_result(res)
 
 
 def cmd_report(args: argparse.Namespace) -> int:
+    rel_file, resolved_lines = resolve_local_client_file_and_lines(args.file, args.lines)
     res = api_request(
         args.server,
         "POST",
         "/api/report",
         {
             "agent": args.agent,
-            "file": args.file,
-            "lines": args.lines,
+            "file": rel_file,
+            "lines": resolved_lines,
             "summary": args.summary,
+            "same_host": _is_local_server(args.server),
         },
     )
     return _print_claim_or_report_result(res)
 
 
 def cmd_clear(args: argparse.Namespace) -> int:
+    rel_file = None
+    if args.file:
+        rel_file, _ = resolve_local_client_file_and_lines(args.file, "all")
     res = api_request(
         args.server,
         "POST",
         "/api/clear",
-        {"agent": args.agent, "file": args.file},
+        {"agent": args.agent, "file": rel_file},
     )
     print(f"[Module Radar] 已清理 {res.get('removed', 0)} 条修改记录。")
     return 0
@@ -1012,9 +1404,10 @@ def cmd_status(args: argparse.Namespace) -> int:
     snap = api_request(args.server, "GET", "/api/state")
     counts = snap.get("counts", {})
     print(
-        f"项目: {snap.get('project_name')} ({snap.get('project_root')})\n"
+        f"项目: {snap.get('project_name')} ({snap.get('project_root')}) | "
+        f"共 {len(snap.get('modules', []))} 模块 / {len(snap.get('files', []))} 文件\n"
         f"总览: 🔴 冲突 {counts.get('red', 0)} | 🔵 兼容协同 {counts.get('blue', 0)} | "
-        f"🟢 独占修改 {counts.get('green', 0)} | ⚪ 未修改 {counts.get('none', 0)}"
+        f"🟢 独占修改 {counts.get('green', 0)} | ⚠ 接口耦合 {counts.get('coupled', 0)}"
     )
     hot_files = [f for f in snap.get("files", []) if f.get("state") != "none"]
     for f in hot_files:
@@ -1022,7 +1415,8 @@ def cmd_status(args: argparse.Namespace) -> int:
         edits_desc = "; ".join(
             f"{e['agent']}[{format_ranges(e['ranges'])}]" for e in f.get("edits", [])
         )
-        print(f"  {icon} {f['path']} -> {edits_desc}")
+        coup = " (⚠ 接口耦合)" if f.get("coupling_warnings") else ""
+        print(f"  {icon} {f['path']}{coup} -> {edits_desc}")
     return 2 if counts.get("red", 0) > 0 else 0
 
 
@@ -1030,21 +1424,25 @@ def build_parser() -> argparse.ArgumentParser:
     default_server = os.environ.get("MODULE_RADAR_URL", "http://127.0.0.1:7890")
     parser = argparse.ArgumentParser(
         prog="radar.py",
-        description="Module Radar: Multi-Agent Circular Module Conflict Radar",
+        description=f"Module Radar v{__version__}: Multi-Agent Circular Module Conflict Radar",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_serve = sub.add_parser("serve", help="启动本地圆盘模块雷达 Web 服务")
+    p_serve = sub.add_parser("serve", help="启动圆盘模块雷达 Web 服务")
     p_serve.add_argument("--project", default=".", help="要监控的目标项目根目录")
-    p_serve.add_argument("--host", default="127.0.0.1", help="监听地址 (默认 127.0.0.1)")
+    p_serve.add_argument("--host", default="127.0.0.1", help="监听地址 (远程服务器建议 0.0.0.0)")
     p_serve.add_argument("--port", type=int, default=7890, help="监听端口 (默认 7890)")
+    p_serve.add_argument("--exclude", default="", help="额外排除的目录或通配符，逗号分隔 (也可配置 .radarignore)")
     p_serve.add_argument("--buffer-lines", type=int, default=0, help="邻近行碰撞缓冲阈值")
+    p_serve.add_argument("--intent-ttl", type=int, default=300, help="claim 预申报未落盘超时秒数 (默认 300s, 0=不超时)")
+    p_serve.add_argument("--edit-ttl", type=int, default=1800, help="已修改记录静默淡出秒数 (默认 1800s, 0=不超时)")
+    p_serve.add_argument("--no-auto-clear-clean", action="store_true", help="关闭 Git 提交/恢复干净后的自动熄灯")
     p_serve.add_argument("--demo", action="store_true", help="启动时默认开启多 Agent 模拟数据")
     p_serve.set_defaults(func=cmd_serve)
 
     p_claim = sub.add_parser("claim", help="修改前预申报目标文件与行区间并检测冲突")
-    p_claim.add_argument("--agent", required=True, help="当前 Agent 标识 (如 claude-code, cursor, agy)")
-    p_claim.add_argument("--file", required=True, help="目标文件相对路径")
+    p_claim.add_argument("--agent", required=True, help="当前 Agent 标识 (如 mac:claude, 122:cursor)")
+    p_claim.add_argument("--file", required=True, help="目标文件路径")
     p_claim.add_argument("--lines", default="all", help="预计修改行区间，如 40-68 或 10-20,50-60")
     p_claim.add_argument("--summary", default="", help="修改意图简述")
     p_claim.add_argument("--server", default=default_server, help="雷达服务地址")
@@ -1053,7 +1451,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_report = sub.add_parser("report", help="修改完成后同步实际改动行区间")
     p_report.add_argument("--agent", required=True, help="当前 Agent 标识")
     p_report.add_argument("--file", required=True, help="已修改的文件路径")
-    p_report.add_argument("--lines", default="auto", help="修改行区间，默认 auto 自动从 git diff 提取")
+    p_report.add_argument("--lines", default="auto", help="修改行区间，默认 auto 在客户端本地从 git diff 提取")
     p_report.add_argument("--summary", default="", help="修改内容简述")
     p_report.add_argument("--server", default=default_server, help="雷达服务地址")
     p_report.set_defaults(func=cmd_report)

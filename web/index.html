@@ -14,7 +14,9 @@
       --muted: #8b9bb4;
       --sector-idle: #172030;
       --sector-idle-stroke: #2a3954;
+      --sector-cluster: #141c2b;
       --accent: #6366f1;
+      --search-ring: #f59e0b;
     }
     :root[data-theme="light"] {
       --bg: #f4f6fb;
@@ -25,7 +27,9 @@
       --muted: #61718a;
       --sector-idle: #eef2f9;
       --sector-idle-stroke: #cbd5e6;
+      --sector-cluster: #e6ecf7;
       --accent: #4f46e5;
+      --search-ring: #d97706;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -50,6 +54,7 @@
       display: flex;
       align-items: center;
       gap: 10px;
+      flex-wrap: wrap;
     }
     .brand-title {
       font-size: 16px;
@@ -78,6 +83,17 @@
       align-items: center;
       gap: 8px;
     }
+    .search-input {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 11px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      width: 200px;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--accent); }
     button {
       background: var(--panel-alt);
       color: var(--text);
@@ -98,17 +114,17 @@
     .legend {
       display: flex;
       align-items: center;
-      gap: 14px;
-      font-size: 12.5px;
+      gap: 12px;
+      font-size: 12px;
       color: var(--muted);
-      margin-right: 6px;
+      margin-right: 4px;
     }
     .dot {
       width: 9px;
       height: 9px;
       border-radius: 50%;
       display: inline-block;
-      margin-right: 5px;
+      margin-right: 4px;
     }
     main {
       flex: 1;
@@ -116,11 +132,11 @@
       grid-template-columns: minmax(340px, 1.15fr) minmax(320px, 0.85fr);
       gap: 18px;
       padding: 18px 20px;
-      max-width: 1440px;
+      max-width: 1460px;
       width: 100%;
       margin: 0 auto;
     }
-    @media (max-width: 920px) {
+    @media (max-width: 940px) {
       main { grid-template-columns: 1fr; }
     }
     .card {
@@ -166,7 +182,7 @@
     .chip.muted { opacity: 0.42; text-decoration: line-through; }
     #radar-svg {
       width: 100%;
-      max-width: 520px;
+      max-width: 540px;
       height: auto;
       aspect-ratio: 1 / 1;
       user-select: none;
@@ -175,7 +191,7 @@
       cursor: pointer;
       transition: fill 0.2s ease, stroke 0.2s ease, opacity 0.16s ease;
     }
-    .sector-path:hover { opacity: 0.85; }
+    .sector-path:hover { opacity: 0.84; }
     @keyframes pulseConflict {
       0%, 100% { filter: drop-shadow(0 0 2px rgba(239, 68, 68, 0.35)); }
       50% { filter: drop-shadow(0 0 10px rgba(239, 68, 68, 0.9)); }
@@ -191,19 +207,35 @@
       border-radius: 999px;
       font-size: 12px;
       font-weight: 600;
+      white-space: nowrap;
     }
     .badge-none { border: 1px solid var(--border); color: var(--muted); }
     .badge-green { background: rgba(34, 197, 94, 0.16); color: #22c55e; border: 1px solid rgba(34, 197, 94, 0.4); }
     .badge-blue { background: rgba(59, 130, 246, 0.18); color: #3b82f6; border: 1px solid rgba(59, 130, 246, 0.45); }
     .badge-red { background: rgba(239, 68, 68, 0.18); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.5); }
+    .warn-box {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      color: #fbbf24;
+    }
+    :root[data-theme="light"] .warn-box { color: #b45309; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
     .edit-row {
-      padding: 10px;
+      padding: 9px 10px;
       border-radius: 8px;
       background: var(--panel-alt);
       border: 1px solid var(--border);
-      margin-top: 8px;
+      margin-top: 7px;
       font-size: 12.5px;
+    }
+    .file-scroll {
+      max-height: 260px;
+      overflow-y: auto;
+      padding-right: 2px;
     }
     .range-track {
       position: relative;
@@ -224,7 +256,7 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
-      max-height: 270px;
+      max-height: 260px;
       overflow-y: auto;
       margin-top: 10px;
     }
@@ -260,10 +292,11 @@
       <span id="conn-pill" class="live-pill">● 实时连接</span>
     </div>
     <div class="toolbar">
+      <input id="search-input" class="search-input" type="search" placeholder="🔍 搜索模块或文件名..." />
       <div class="legend">
-        <span><i class="dot" style="background:#22c55e"></i>无冲突(绿)</span>
-        <span><i class="dot" style="background:#3b82f6"></i>兼容修改(蓝)</span>
-        <span><i class="dot" style="background:#ef4444"></i>冲突告警(红)</span>
+        <span><i class="dot" style="background:#22c55e"></i>无冲突</span>
+        <span><i class="dot" style="background:#3b82f6"></i>兼容</span>
+        <span><i class="dot" style="background:#ef4444"></i>冲突</span>
       </div>
       <button id="btn-demo">⚡ 模拟多 Agent 冲突演示</button>
       <button id="btn-reset">清空上报</button>
@@ -277,11 +310,11 @@
         <div class="agent-chips" id="agent-chips">
           <span style="color:var(--muted)">等待 Agent 动态...</span>
         </div>
-        <button id="btn-unfocus" style="display:none;padding:3px 9px;font-size:12px;">↩ 返回全盘视图</button>
+        <button id="btn-unfocus" style="display:none;padding:4px 10px;font-size:12px;">↩ 返回上级视图</button>
       </div>
-      <svg id="radar-svg" viewBox="0 0 540 540"></svg>
-      <div style="font-size:12px;color:var(--muted);margin-top:6px;">
-        提示：点击外环文件查看行级对比 · 双击内环模块聚焦放大该模块
+      <svg id="radar-svg" viewBox="0 0 560 560"></svg>
+      <div id="stage-hint" style="font-size:12px;color:var(--muted);margin-top:6px;text-align:center;">
+        提示：阻尼扇区已均衡大小模块 · 活跃改动文件 100% 独立展开 · 双击内环模块下钻聚焦
       </div>
     </section>
 
@@ -291,9 +324,10 @@
           <div id="insp-title" class="mono" style="font-size:14px;font-weight:700;word-break:break-all;">请选择扇区</div>
           <span id="insp-badge" class="badge badge-none">未修改</span>
         </div>
+        <div id="insp-warnings"></div>
         <p id="insp-desc" style="font-size:12.5px;color:var(--muted);margin-top:8px;line-height:1.5;"></p>
         <div id="insp-track-wrap" style="margin-top:10px;"></div>
-        <div id="insp-edits" style="margin-top:8px;"></div>
+        <div id="insp-edits" class="file-scroll" style="margin-top:8px;"></div>
       </div>
 
       <div class="card" style="flex:1;">
@@ -312,20 +346,30 @@
     let snapshot = null;
     let hiddenAgents = new Set();
     let focusedModuleId = null;
-    let selected = { type: null, id: null };
+    let focusedSubGroup = null;
+    let searchQuery = '';
+    let selected = { type: null, id: null, meta: null };
 
     const COLORS = {
       none: { fill: 'var(--sector-idle)', stroke: 'var(--sector-idle-stroke)', badge: 'badge-none', label: '⚪ 未修改' },
+      cluster: { fill: 'var(--sector-cluster)', stroke: 'var(--sector-idle-stroke)', badge: 'badge-none', label: '📁 目录聚合' },
       green: { fill: 'rgba(34, 197, 94, 0.24)', stroke: '#22c55e', badge: 'badge-green', label: '🟢 无冲突 (独占)' },
       blue: { fill: 'rgba(59, 130, 246, 0.26)', stroke: '#3b82f6', badge: 'badge-blue', label: '🔵 兼容修改' },
       red: { fill: 'rgba(239, 68, 68, 0.30)', stroke: '#ef4444', badge: 'badge-red', label: '🔴 冲突告警' }
     };
 
+    function matchesSearch(text) {
+      if (!searchQuery) return false;
+      return String(text || '').toLowerCase().includes(searchQuery);
+    }
+
     function evalFilteredFile(file) {
       const edits = (file.edits || []).filter(e => !hiddenAgents.has(e.agent));
-      if (edits.length === 0) return { state: 'none', edits: [], conflicts: [] };
+      if (edits.length === 0) return { state: 'none', edits: [], conflicts: [], coupling_warnings: [] };
       const agents = [...new Set(edits.map(e => e.agent))];
-      if (agents.length === 1) return { state: 'green', edits, conflicts: [] };
+      if (agents.length === 1) {
+        return { state: 'green', edits, conflicts: [], coupling_warnings: file.coupling_warnings || [] };
+      }
 
       const conflicts = [];
       for (let i = 0; i < edits.length; i++) {
@@ -344,17 +388,22 @@
           }
         }
       }
-      return { state: conflicts.length > 0 ? 'red' : 'blue', edits, conflicts };
+      return {
+        state: conflicts.length > 0 ? 'red' : 'blue',
+        edits,
+        conflicts,
+        coupling_warnings: file.coupling_warnings || []
+      };
     }
 
-    function evalFilteredModule(modId, files) {
-      const children = files.filter(f => f.module === modId);
-      const evals = children.map(evalFilteredFile);
+    function evalGroupFiles(files) {
+      const evals = files.map(evalFilteredFile);
       const agents = [...new Set(evals.flatMap(ev => ev.edits.map(e => e.agent)))];
-      if (agents.length === 0) return { state: 'none', agents };
-      if (evals.some(ev => ev.state === 'red')) return { state: 'red', agents };
-      if (evals.some(ev => ev.state === 'blue') || agents.length >= 2) return { state: 'blue', agents };
-      return { state: 'green', agents };
+      const warnings = [...new Set(files.flatMap(f => f.coupling_warnings || []))];
+      if (agents.length === 0) return { state: 'none', agents, warnings };
+      if (evals.some(ev => ev.state === 'red')) return { state: 'red', agents, warnings };
+      if (evals.some(ev => ev.state === 'blue') || agents.length >= 2) return { state: 'blue', agents, warnings };
+      return { state: 'green', agents, warnings };
     }
 
     function polar(cx, cy, r, deg) {
@@ -368,7 +417,7 @@
         return `M ${cx} ${cy - rOut} A ${rOut} ${rOut} 0 1 1 ${cx - 0.01} ${cy - rOut} Z ` +
                `M ${cx} ${cy - rIn} A ${rIn} ${rIn} 0 1 0 ${cx - 0.01} ${cy - rIn} Z`;
       }
-      const pad = Math.min(1.2, span * 0.12);
+      const pad = Math.min(1.1, span * 0.12);
       const s = startDeg + pad / 2;
       const e = endDeg - pad / 2;
       const [x1, y1] = polar(cx, cy, rOut, s);
@@ -384,26 +433,152 @@
       return (ranges || []).map(([s, e]) => e >= 999999 ? '全文' : (s === e ? `L${s}` : `L${s}-${e}`)).join(', ');
     }
 
+    /**
+     * Allocate 360 degrees across inner-ring groups using damped sqrt(count) weights
+     * plus a minimum angle floor so 10-file core modules are never crushed by 450-file modules.
+     */
+    function allocateDampedAngles(groups) {
+      if (groups.length === 0) return [];
+      const weights = groups.map(g => {
+        const hotBonus = g.activeCount > 0 ? 1.8 : 0;
+        const searchBonus = g.searchHits > 0 ? 1.2 : 0;
+        return Math.max(1.3, Math.sqrt(g.files.length)) + hotBonus + searchBonus;
+      });
+      const sumW = weights.reduce((a, b) => a + b, 0) || 1;
+      const minDeg = Math.min(6.5, 220 / groups.length);
+      let spans = weights.map(w => (w / sumW) * 360);
+
+      // Enforce minDeg floor and re-normalize excess
+      let deficit = 0;
+      let surplusSum = 0;
+      spans = spans.map(sp => {
+        if (sp < minDeg) {
+          deficit += (minDeg - sp);
+          return minDeg;
+        }
+        surplusSum += (sp - minDeg);
+        return sp;
+      });
+      if (deficit > 0 && surplusSum > 0) {
+        spans = spans.map(sp => sp > minDeg ? sp - deficit * ((sp - minDeg) / surplusSum) : sp);
+      }
+      return spans;
+    }
+
+    /**
+     * Adaptive Outer-Ring Level-of-Detail (LOD):
+     * - 100% of modified (green/blue/red) files are ALWAYS distinct individual slices!
+     * - Search-matched files (up to 12 per group) are also surfaced individually.
+     * - If idle untouched files exceed angular budget, fold them into subdirectory clusters.
+     */
+    function buildOuterItems(groupFiles, groupSpanDeg, totalRepoFiles, isFocused) {
+      if (totalRepoFiles <= 52 || (isFocused && groupFiles.length <= 48)) {
+        return groupFiles.map(f => ({ kind: 'file', file: f, weight: 1 }));
+      }
+
+      const maxSlots = Math.max(3, Math.floor(groupSpanDeg / (isFocused ? 4.2 : 6.2)));
+      if (groupFiles.length <= maxSlots) {
+        return groupFiles.map(f => ({ kind: 'file', file: f, weight: 1 }));
+      }
+
+      const pinned = [];
+      const idle = [];
+      let searchPinned = 0;
+
+      groupFiles.forEach(f => {
+        const fst = evalFilteredFile(f);
+        if (fst.state !== 'none') {
+          pinned.push({ kind: 'file', file: f, weight: 1.45 });
+        } else if (searchQuery && matchesSearch(f.path) && searchPinned < 10) {
+          searchPinned++;
+          pinned.push({ kind: 'file', file: f, weight: 1.3 });
+        } else {
+          idle.push(f);
+        }
+      });
+
+      if (idle.length === 0) return pinned;
+      const remainingSlots = Math.max(1, maxSlots - pinned.length);
+
+      // Group idle files by sub_group
+      const bySub = new Map();
+      idle.forEach(f => {
+        const sg = f.sub_group || '(direct)';
+        if (!bySub.has(sg)) bySub.set(sg, []);
+        bySub.get(sg).push(f);
+      });
+
+      const subEntries = [...bySub.entries()].sort((a, b) => b[1].length - a[1].length);
+      const clusters = [];
+
+      if (subEntries.length <= remainingSlots) {
+        subEntries.forEach(([sg, list]) => {
+          if (list.length === 1) {
+            clusters.push({ kind: 'file', file: list[0], weight: 1 });
+          } else {
+            const label = sg === '(direct)' ? `+${list.length} 文件` : `${sg}/ (${list.length})`;
+            clusters.push({
+              kind: 'cluster',
+              id: `${list[0].module}::${sg}`,
+              module: list[0].module,
+              sub_group: sg,
+              label,
+              files: list,
+              weight: Math.min(2.2, 0.9 + Math.log10(list.length) * 0.7)
+            });
+          }
+        });
+      } else {
+        const keep = Math.max(0, remainingSlots - 1);
+        for (let i = 0; i < keep; i++) {
+          const [sg, list] = subEntries[i];
+          const label = sg === '(direct)' ? `+${list.length} 文件` : `${sg}/ (${list.length})`;
+          clusters.push({
+            kind: 'cluster',
+            id: `${list[0].module}::${sg}`,
+            module: list[0].module,
+            sub_group: sg,
+            label,
+            files: list,
+            weight: Math.min(2.0, 0.9 + Math.log10(list.length) * 0.6)
+          });
+        }
+        const restFiles = subEntries.slice(keep).flatMap(([, list]) => list);
+        clusters.push({
+          kind: 'cluster',
+          id: `${restFiles[0].module}::__rest__`,
+          module: restFiles[0].module,
+          sub_group: null,
+          label: `+${restFiles.length} 未改`,
+          files: restFiles,
+          weight: Math.min(2.2, 1.0 + Math.log10(restFiles.length) * 0.6)
+        });
+      }
+
+      return [...pinned, ...clusters];
+    }
+
     function render() {
       if (!snapshot) return;
-      document.getElementById('project-badge').textContent = `${snapshot.project_name} (${snapshot.files.length} files)`;
+      document.getElementById('project-badge').textContent =
+        `${snapshot.project_name} (${snapshot.modules.length} 模块 / ${snapshot.files.length} 文件)`;
+
       const demoBtn = document.getElementById('btn-demo');
       demoBtn.classList.toggle('active-demo', !!snapshot.demo_active);
       demoBtn.textContent = snapshot.demo_active ? '⚡ 演示模式运行中 (点击关闭)' : '⚡ 模拟多 Agent 冲突演示';
 
-      // Auto-select hottest file initially
       if (!selected.id && snapshot.files.length > 0) {
         const hot = snapshot.files.find(f => f.state === 'red') ||
                     snapshot.files.find(f => f.state === 'blue') ||
                     snapshot.files.find(f => f.state === 'green') ||
                     snapshot.files[0];
-        selected = { type: 'file', id: hot.path };
+        selected = { type: 'file', id: hot.path, meta: null };
       }
 
       // Agent filter chips
       const chipsEl = document.getElementById('agent-chips');
       if (!snapshot.agents || snapshot.agents.length === 0) {
-        chipsEl.innerHTML = `<span style="color:var(--muted)">暂无活跃修改 · 可点击右上角「模拟多 Agent 冲突演示」体验</span>`;
+        chipsEl.innerHTML = `<span style="color:var(--muted)">暂无活跃修改 · 点击右上角「模拟多 Agent 冲突演示」体验</span>`;
       } else {
         chipsEl.innerHTML = `<span style="color:var(--muted);margin-right:4px;">活跃源:</span>` +
           snapshot.agents.map(ag => {
@@ -423,83 +598,166 @@
         });
       }
 
-      document.getElementById('btn-unfocus').style.display = focusedModuleId ? 'inline-block' : 'none';
+      const unfocusBtn = document.getElementById('btn-unfocus');
+      unfocusBtn.style.display = focusedModuleId ? 'inline-block' : 'none';
+      unfocusBtn.textContent = focusedSubGroup
+        ? `↩ 返回 ${focusedModuleId}`
+        : `↩ 返回全盘 (${snapshot.modules.length} 模块)`;
 
-      // Filter modules/files by focus
-      const visibleModules = focusedModuleId
-        ? snapshot.modules.filter(m => m.id === focusedModuleId)
-        : snapshot.modules;
-      const visibleFiles = focusedModuleId
-        ? snapshot.files.filter(f => f.module === focusedModuleId)
-        : snapshot.files;
+      // Build inner-ring groups:
+      // - Level 0: Top-level modules
+      // - Level 1 (focused on a module): Subdirectories (`sub_group`) of that module!
+      // - Level 2 (focused on module + sub_group): Single group of that sub_group
+      let groups = [];
+      if (!focusedModuleId) {
+        snapshot.modules.forEach(mod => {
+          const mFiles = snapshot.files.filter(f => f.module === mod.id);
+          if (mFiles.length === 0) return;
+          const activeCount = mFiles.filter(f => evalFilteredFile(f).state !== 'none').length;
+          const searchHits = searchQuery ? mFiles.filter(f => matchesSearch(f.path)).length : 0;
+          groups.push({
+            id: mod.id,
+            label: mod.label,
+            kind: 'module',
+            files: mFiles,
+            activeCount,
+            searchHits,
+            warnings: mod.coupling_warnings || []
+          });
+        });
+      } else {
+        const modFiles = snapshot.files.filter(f =>
+          f.module === focusedModuleId && (!focusedSubGroup || f.sub_group === focusedSubGroup)
+        );
+        const bySub = new Map();
+        modFiles.forEach(f => {
+          const sg = f.sub_group || '(direct)';
+          if (!bySub.has(sg)) bySub.set(sg, []);
+          bySub.get(sg).push(f);
+        });
+        [...bySub.entries()].sort((a, b) => a[0].localeCompare(b[0])).forEach(([sg, list]) => {
+          const activeCount = list.filter(f => evalFilteredFile(f).state !== 'none').length;
+          const searchHits = searchQuery ? list.filter(f => matchesSearch(f.path)).length : 0;
+          groups.push({
+            id: sg,
+            label: sg === '(direct)' ? '(根文件)' : sg,
+            kind: 'subgroup',
+            module: focusedModuleId,
+            files: list,
+            activeCount,
+            searchHits,
+            warnings: []
+          });
+        });
+      }
 
-      const totalFiles = Math.max(1, visibleFiles.length);
-      const cx = 270, cy = 270;
+      const groupSpans = allocateDampedAngles(groups);
+      const cx = 280, cy = 280;
       let curDeg = 0;
       let svgHtml = '';
 
-      visibleModules.forEach(mod => {
-        const modFiles = visibleFiles.filter(f => f.module === mod.id);
-        if (modFiles.length === 0) return;
-        const modSpan = (modFiles.length / totalFiles) * 360;
-        const modStart = curDeg;
-        const modEnd = curDeg + modSpan;
-        const mst = evalFilteredModule(mod.id, visibleFiles);
-        const mcol = COLORS[mst.state];
-        const isModSel = selected.type === 'module' && selected.id === mod.id;
+      groups.forEach((grp, gIdx) => {
+        const gSpan = groupSpans[gIdx];
+        const gStart = curDeg;
+        const gEnd = curDeg + gSpan;
+        const gst = evalGroupFiles(grp.files);
+        const gcol = COLORS[gst.state];
+        const isGrpSel = (selected.type === 'module' && selected.id === grp.id) ||
+                         (selected.type === 'subgroup' && selected.id === `${grp.module}::${grp.id}`);
+        const hasGrpSearch = grp.searchHits > 0 || (searchQuery && matchesSearch(grp.id));
 
-        const mPath = arcPath(cx, cy, 78, 152, modStart, modEnd);
-        const midMod = (modStart + modEnd) / 2;
-        const [mlx, mly] = polar(cx, cy, 115, midMod);
-        const showModLabel = modSpan >= 14;
-        const shortMod = mod.label.length > 10 ? mod.label.slice(0, 9) + '…' : mod.label;
+        const strokeColor = hasGrpSearch ? 'var(--search-ring)' : gcol.stroke;
+        const strokeW = isGrpSel ? 2.8 : (hasGrpSearch ? 2.4 : 1.4);
+        const mPath = arcPath(cx, cy, 80, 156, gStart, gEnd);
+        const midGrp = (gStart + gEnd) / 2;
+        const [mlx, mly] = polar(cx, cy, 118, midGrp);
+        const showModLabel = gSpan >= 8.5;
+        let modRot = '';
+        if (gSpan < 22) {
+          let r = midGrp - 90;
+          if (midGrp > 180) r = midGrp + 90;
+          modRot = `transform="rotate(${r.toFixed(1)} ${mlx.toFixed(1)} ${mly.toFixed(1)})"`;
+        }
+        const shortMod = grp.label.length > 11 ? grp.label.slice(0, 10) + '…' : grp.label;
+        const warnMark = (gst.warnings.length > 0 || grp.warnings.length > 0) ? ' ⚠' : '';
 
-        svgHtml += `<g class="mod-node ${mst.state === 'red' ? 'conflict-pulse' : ''}" data-id="${mod.id}" data-tip="模块: ${mod.id} (${modFiles.length} 文件)">
-          <path d="${mPath}" fill="${mcol.fill}" stroke="${mcol.stroke}" stroke-width="${isModSel ? 2.8 : 1.4}" fill-rule="evenodd" class="sector-path"/>
-          ${showModLabel ? `<text x="${mlx.toFixed(1)}" y="${mly.toFixed(1)}" fill="var(--text)" font-size="12.5" font-weight="600" text-anchor="middle" dominant-baseline="central" pointer-events="none">${shortMod}</text>` : ''}
+        svgHtml += `<g class="grp-node ${gst.state === 'red' ? 'conflict-pulse' : ''}"
+          data-kind="${grp.kind}" data-id="${grp.id}" data-mod="${grp.module || grp.id}"
+          data-tip="${grp.kind === 'module' ? '模块' : '子目录'}: ${grp.id} (${grp.files.length} 文件${ grp.activeCount ? ', ' + grp.activeCount + ' 活跃' : '' })">
+          <path d="${mPath}" fill="${gcol.fill}" stroke="${strokeColor}" stroke-width="${strokeW}" fill-rule="evenodd" class="sector-path"/>
+          ${showModLabel ? `<text x="${mlx.toFixed(1)}" y="${mly.toFixed(1)}" ${modRot} fill="var(--text)" font-size="12" font-weight="600" text-anchor="middle" dominant-baseline="central" pointer-events="none">${shortMod}${warnMark}</text>` : ''}
         </g>`;
 
-        let fDeg = modStart;
-        const fSpan = modSpan / modFiles.length;
-        modFiles.forEach(file => {
-          const fStart = fDeg;
-          const fEnd = fDeg + fSpan;
-          const fst = evalFilteredFile(file);
-          const fcol = COLORS[fst.state];
-          const isFileSel = selected.type === 'file' && selected.id === file.path;
-          const fPath = arcPath(cx, cy, 158, 250, fStart, fEnd);
+        // Outer ring LOD items
+        const outerItems = buildOuterItems(grp.files, gSpan, snapshot.files.length, !!focusedModuleId);
+        const sumOW = outerItems.reduce((s, it) => s + it.weight, 0) || 1;
+        let fDeg = gStart;
 
+        outerItems.forEach(item => {
+          const iSpan = (item.weight / sumOW) * gSpan;
+          const fStart = fDeg;
+          const fEnd = fDeg + iSpan;
           const fMid = (fStart + fEnd) / 2;
-          const [flx, fly] = polar(cx, cy, 204, fMid);
-          const showFileLabel = fSpan >= 7.5;
+          const [flx, fly] = polar(cx, cy, 210, fMid);
           let rot = fMid - 90;
           if (fMid > 180) rot = fMid + 90;
-          const baseName = file.label.replace(/\.[^.]+$/, '');
-          const shortFile = baseName.length > 11 ? baseName.slice(0, 10) + '…' : baseName;
-          const labelTransform = totalFiles > 14 ? `transform="rotate(${rot.toFixed(1)} ${flx.toFixed(1)} ${fly.toFixed(1)})"` : '';
+          const showLabel = iSpan >= 5.2;
 
-          svgHtml += `<g class="file-node ${fst.state === 'red' ? 'conflict-pulse' : ''}" data-path="${file.path}" data-tip="${file.path} · ${fcol.label}">
-            <path d="${fPath}" fill="${fcol.fill}" stroke="${fcol.stroke}" stroke-width="${isFileSel ? 2.8 : 1.2}" fill-rule="evenodd" class="sector-path"/>
-            ${showFileLabel ? `<text x="${flx.toFixed(1)}" y="${fly.toFixed(1)}" ${labelTransform} fill="var(--text)" font-size="12" text-anchor="middle" dominant-baseline="central" pointer-events="none">${shortFile}</text>` : ''}
-          </g>`;
+          if (item.kind === 'file') {
+            const file = item.file;
+            const fst = evalFilteredFile(file);
+            const fcol = COLORS[fst.state];
+            const isSel = selected.type === 'file' && selected.id === file.path;
+            const hitSearch = searchQuery && matchesSearch(file.path);
+            const fStroke = hitSearch ? 'var(--search-ring)' : fcol.stroke;
+            const fStrokeW = isSel ? 2.8 : (hitSearch ? 2.4 : 1.2);
+            const fPath = arcPath(cx, cy, 162, 258, fStart, fEnd);
+            const baseName = file.label.replace(/\.[^.]+$/, '');
+            const shortFile = baseName.length > 12 ? baseName.slice(0, 11) + '…' : baseName;
+            const labelRot = `transform="rotate(${rot.toFixed(1)} ${flx.toFixed(1)} ${fly.toFixed(1)})"`;
+
+            svgHtml += `<g class="file-node ${fst.state === 'red' ? 'conflict-pulse' : ''}"
+              data-path="${file.path}" data-tip="${file.path} · ${fcol.label}">
+              <path d="${fPath}" fill="${fcol.fill}" stroke="${fStroke}" stroke-width="${fStrokeW}" fill-rule="evenodd" class="sector-path"/>
+              ${showLabel ? `<text x="${flx.toFixed(1)}" y="${fly.toFixed(1)}" ${labelRot} fill="var(--text)" font-size="12" text-anchor="middle" dominant-baseline="central" pointer-events="none">${shortFile}</text>` : ''}
+            </g>`;
+          } else {
+            const isSel = selected.type === 'cluster' && selected.id === item.id;
+            const ccol = COLORS.cluster;
+            const fPath = arcPath(cx, cy, 162, 252, fStart, fEnd);
+            const shortCl = item.label.length > 13 ? item.label.slice(0, 12) + '…' : item.label;
+            const labelRot = `transform="rotate(${rot.toFixed(1)} ${flx.toFixed(1)} ${fly.toFixed(1)})"`;
+
+            svgHtml += `<g class="cluster-node"
+              data-cid="${item.id}" data-mod="${item.module}" data-sg="${item.sub_group || ''}"
+              data-tip="未修改聚合扇区: ${item.module}/${item.sub_group || ''} (${item.files.length} 个未改文件 · 双击展开)">
+              <path d="${fPath}" fill="${ccol.fill}" stroke="${ccol.stroke}" stroke-dasharray="3 2" stroke-width="${isSel ? 2.4 : 1.1}" fill-rule="evenodd" class="sector-path"/>
+              ${showLabel ? `<text x="${flx.toFixed(1)}" y="${fly.toFixed(1)}" ${labelRot} fill="var(--muted)" font-size="12" text-anchor="middle" dominant-baseline="central" pointer-events="none">${shortCl}</text>` : ''}
+            </g>`;
+            // Store cluster metadata for click inspection
+            item._ref = true;
+          }
           fDeg = fEnd;
         });
 
-        curDeg = modEnd;
+        curDeg = gEnd;
       });
 
-      // Aggregate counts for center core
       const allEvals = snapshot.files.map(evalFilteredFile);
       const reds = allEvals.filter(e => e.state === 'red').length;
       const blues = allEvals.filter(e => e.state === 'blue').length;
       const greens = allEvals.filter(e => e.state === 'green').length;
       const coreStroke = reds > 0 ? '#ef4444' : (blues > 0 ? '#3b82f6' : (greens > 0 ? '#22c55e' : 'var(--border)'));
+      const coreTitle = focusedModuleId
+        ? (focusedSubGroup ? `${focusedModuleId}/${focusedSubGroup}` : focusedModuleId)
+        : 'PROJECT';
+      const shortCoreTitle = coreTitle.length > 14 ? '…' + coreTitle.slice(-13) : coreTitle;
       const coreStatus = reds > 0 ? `${reds} 处冲突` : (blues > 0 ? `${blues} 处协同` : (greens > 0 ? `${greens} 处修改` : '空闲待命'));
 
-      svgHtml += `<g id="core-node" style="cursor:pointer;">
-        <circle cx="${cx}" cy="${cy}" r="68" fill="var(--panel-alt)" stroke="${coreStroke}" stroke-width="2.4" />
-        <text x="${cx}" y="${cy - 12}" fill="var(--muted)" font-size="12" text-anchor="middle" dominant-baseline="central">${focusedModuleId ? '聚焦模块' : 'PROJECT'}</text>
-        <text x="${cx}" y="${cy + 8}" fill="var(--text)" font-size="14" font-weight="700" text-anchor="middle" dominant-baseline="central">${coreStatus}</text>
+      svgHtml += `<g id="core-node" style="cursor:pointer;" data-tip="${focusedModuleId ? '点击返回上级全盘视图' : snapshot.project_root}">
+        <circle cx="${cx}" cy="${cy}" r="70" fill="var(--panel-alt)" stroke="${coreStroke}" stroke-width="2.4" />
+        <text x="${cx}" y="${cy - 12}" fill="var(--muted)" font-size="12" text-anchor="middle" dominant-baseline="central">${shortCoreTitle}</text>
+        <text x="${cx}" y="${cy + 9}" fill="var(--text)" font-size="14" font-weight="700" text-anchor="middle" dominant-baseline="central">${coreStatus}</text>
       </g>`;
 
       const svg = document.getElementById('radar-svg');
@@ -518,35 +776,100 @@
 
       svg.querySelectorAll('.file-node').forEach(g => {
         g.addEventListener('click', () => {
-          selected = { type: 'file', id: g.getAttribute('data-path') };
+          selected = { type: 'file', id: g.getAttribute('data-path'), meta: null };
           render();
         });
       });
 
-      svg.querySelectorAll('.mod-node').forEach(g => {
+      svg.querySelectorAll('.cluster-node').forEach(g => {
+        const mod = g.getAttribute('data-mod');
+        const sg = g.getAttribute('data-sg') || null;
+        const cid = g.getAttribute('data-cid');
         g.addEventListener('click', () => {
-          selected = { type: 'module', id: g.getAttribute('data-id') };
+          selected = { type: 'cluster', id: cid, meta: { module: mod, sub_group: sg } };
           render();
         });
         g.addEventListener('dblclick', () => {
-          const id = g.getAttribute('data-id');
-          focusedModuleId = (focusedModuleId === id) ? null : id;
+          focusedModuleId = mod;
+          focusedSubGroup = sg;
+          render();
+        });
+      });
+
+      svg.querySelectorAll('.grp-node').forEach(g => {
+        const kind = g.getAttribute('data-kind');
+        const id = g.getAttribute('data-id');
+        const mod = g.getAttribute('data-mod');
+        g.addEventListener('click', () => {
+          if (kind === 'module') {
+            selected = { type: 'module', id, meta: null };
+          } else {
+            selected = { type: 'subgroup', id: `${mod}::${id}`, meta: { module: mod, sub_group: id } };
+          }
+          render();
+        });
+        g.addEventListener('dblclick', () => {
+          if (kind === 'module') {
+            focusedModuleId = id;
+            focusedSubGroup = null;
+          } else {
+            focusedSubGroup = focusedSubGroup === id ? null : id;
+          }
           render();
         });
       });
 
       document.getElementById('core-node').onclick = () => {
-        if (focusedModuleId) {
-          focusedModuleId = null;
-          render();
-        }
+        stepOutFocus();
       };
 
+      const coupled = snapshot.counts?.coupled || 0;
       document.getElementById('summary-counts').textContent =
-        `🔴 ${reds} · 🔵 ${blues} · 🟢 ${greens}`;
+        `🔴 ${reds} · 🔵 ${blues} · 🟢 ${greens}` + (coupled > 0 ? ` · ⚠ ${coupled}` : '');
 
       renderInspector();
       renderTimeline();
+    }
+
+    function stepOutFocus() {
+      if (focusedSubGroup) {
+        focusedSubGroup = null;
+        render();
+      } else if (focusedModuleId) {
+        focusedModuleId = null;
+        render();
+      }
+    }
+
+    function renderWarnings(warnings) {
+      const el = document.getElementById('insp-warnings');
+      if (!warnings || warnings.length === 0) {
+        el.innerHTML = '';
+        return;
+      }
+      el.innerHTML = warnings.map(w => `<div class="warn-box">⚠ ${w}</div>`).join('');
+    }
+
+    function renderFileListRows(files) {
+      const sorted = [...files].sort((a, b) => {
+        const rank = { red: 0, blue: 1, green: 2, none: 3 };
+        const sa = evalFilteredFile(a).state;
+        const sb = evalFilteredFile(b).state;
+        if (rank[sa] !== rank[sb]) return rank[sa] - rank[sb];
+        return a.path.localeCompare(b.path);
+      });
+      const shown = sorted.slice(0, 80);
+      let html = shown.map(f => {
+        const fst = evalFilteredFile(f);
+        return `<div class="edit-row" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;" onclick="selectFile('${f.path}')">
+          <span class="mono" style="word-break:break-all;">${f.path}</span>
+          <span class="badge ${COLORS[fst.state].badge}">${COLORS[fst.state].label}</span>
+        </div>`;
+      }).join('');
+      if (sorted.length > shown.length) {
+        html += `<div style="font-size:12px;color:var(--muted);margin-top:8px;">仅展示前 ${shown.length} / ${sorted.length} 个文件，可使用右上角搜索框精确过滤。</div>`;
+      }
+      return html;
     }
 
     function renderInspector() {
@@ -559,26 +882,37 @@
       if (selected.type === 'module') {
         const mod = snapshot.modules.find(m => m.id === selected.id);
         if (!mod) return;
-        const mst = evalFilteredModule(mod.id, snapshot.files);
-        const col = COLORS[mst.state];
-        titleEl.textContent = `模块: ${mod.id}/`;
+        const children = snapshot.files.filter(f => f.module === mod.id);
+        const gst = evalGroupFiles(children);
+        const col = COLORS[gst.state];
+        titleEl.textContent = `模块: ${mod.id}/ (${children.length} 文件)`;
         badgeEl.className = 'badge ' + col.badge;
         badgeEl.textContent = col.label;
+        renderWarnings([...(mod.coupling_warnings || []), ...gst.warnings]);
         trackWrap.innerHTML = '';
-        descEl.textContent = mst.state === 'red'
-          ? '该模块内存在多 Agent 行区间重叠冲突，请优先协调下方标红文件。'
-          : (mst.state === 'blue'
-            ? '多个 Agent 正在该模块内协同工作（跨不同子文件或隔离行区间），当前兼容。'
-            : (mst.state === 'green' ? '单个 Agent 正在修改该模块。' : '该模块暂无活跃改动。'));
+        descEl.textContent = gst.state === 'red'
+          ? '模块内存在重叠行冲突文件，请优先协调下方标红文件。双击圆盘内环可单独放大该模块。'
+          : (gst.state === 'blue'
+            ? '多个 Agent 正在该模块内并行工作（跨子文件或隔离行区间），当前保持兼容。'
+            : (gst.state === 'green' ? '单个 Agent 正在修改该模块。' : '该模块暂无活跃改动，双击圆盘扇区可下钻查看子目录。'));
+        editsEl.innerHTML = renderFileListRows(children);
+        return;
+      }
 
-        const children = snapshot.files.filter(f => f.module === mod.id);
-        editsEl.innerHTML = children.map(f => {
-          const fst = evalFilteredFile(f);
-          return `<div class="edit-row" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;" onclick="selectFile('${f.path}')">
-            <span class="mono">${f.path}</span>
-            <span class="badge ${COLORS[fst.state].badge}">${COLORS[fst.state].label}</span>
-          </div>`;
-        }).join('');
+      if (selected.type === 'cluster' || selected.type === 'subgroup') {
+        const { module: modId, sub_group: sg } = selected.meta || {};
+        const children = snapshot.files.filter(f =>
+          f.module === modId && (!sg || f.sub_group === sg)
+        );
+        const gst = evalGroupFiles(children);
+        const col = COLORS[gst.state];
+        titleEl.textContent = `子目录: ${modId}/${sg && sg !== '(direct)' ? sg + '/' : ''} (${children.length} 文件)`;
+        badgeEl.className = 'badge ' + col.badge;
+        badgeEl.textContent = col.label;
+        renderWarnings(gst.warnings);
+        trackWrap.innerHTML = '';
+        descEl.textContent = '为避免大项目上千个未改文件挤占圆盘，未改静态文件已按子目录自动折叠（任何文件一旦发生修改会立即在圆盘外环独立高亮弹出）。';
+        editsEl.innerHTML = renderFileListRows(children);
         return;
       }
 
@@ -589,9 +923,10 @@
       titleEl.textContent = file.path;
       badgeEl.className = 'badge ' + col.badge;
       badgeEl.textContent = col.label;
+      renderWarnings(fst.coupling_warnings);
 
       if (fst.state === 'none') {
-        descEl.textContent = `文件总计约 ${file.total_lines} 行，当前无任何活跃 Agent 修改。`;
+        descEl.textContent = `文件总计约 ${file.total_lines} 行${file.is_interface ? ' (接口/头文件)' : ''}，当前无活跃 Agent 修改。`;
         trackWrap.innerHTML = '';
         editsEl.innerHTML = '';
         return;
@@ -600,13 +935,12 @@
       if (fst.state === 'green') {
         descEl.textContent = '当前仅单个 Agent 独占修改此文件，无合并冲突风险。';
       } else if (fst.state === 'blue') {
-        descEl.textContent = '多个 Agent 同时修改此文件，但行区间完全隔离（无重叠碰撞，可自动合并）。';
+        descEl.textContent = '多个 Agent 同时修改此文件，但改动行区间完全隔离（无重叠碰撞，可自动合并）。';
       } else {
         const ovText = fst.conflicts.map(c => `L${c.overlap[0]}-${c.overlap[1]} (${c.agent_a} vs ${c.agent_b})`).join('；');
-        descEl.textContent = `检测到高危行重叠碰撞：${ovText}！建议后进入的 Agent 暂停或切换模块。`;
+        descEl.textContent = `检测到高危行重叠碰撞：${ovText}！建议后进入的 Agent 避开该区间或串行修改。`;
       }
 
-      // Visual line-range bar
       const maxLine = Math.max(
         file.total_lines || 100,
         ...fst.edits.flatMap(e => e.ranges.map(r => r[1] >= 999999 ? (file.total_lines || 100) : r[1]))
@@ -649,7 +983,7 @@
     }
 
     window.selectFile = function(path) {
-      selected = { type: 'file', id: path };
+      selected = { type: 'file', id: path, meta: null };
       render();
     };
 
@@ -666,7 +1000,7 @@
             <span><strong style="color:var(--text)">${it.agent}</strong> · ${it.action}</span>
             <span class="mono">${it.time}</span>
           </div>
-          <div class="mono" style="margin-top:3px;">${it.file}</div>
+          <div class="mono" style="margin-top:3px;word-break:break-all;">${it.file}</div>
           <div style="color:var(--muted);margin-top:2px;">${it.detail}</div>
         </div>
       `).join('');
@@ -681,20 +1015,26 @@
       return res.json();
     }
 
+    document.getElementById('search-input').addEventListener('input', ev => {
+      searchQuery = ev.target.value.trim().toLowerCase();
+      if (searchQuery && snapshot) {
+        const hit = snapshot.files.find(f => matchesSearch(f.path));
+        if (hit) selected = { type: 'file', id: hit.path, meta: null };
+      }
+      render();
+    });
+
     document.getElementById('btn-demo').onclick = async () => {
       const next = !(snapshot && snapshot.demo_active);
       await postJson('/api/demo', { enabled: next });
     };
 
     document.getElementById('btn-reset').onclick = async () => {
-      selected = { type: null, id: null };
+      selected = { type: null, id: null, meta: null };
       await postJson('/api/reset');
     };
 
-    document.getElementById('btn-unfocus').onclick = () => {
-      focusedModuleId = null;
-      render();
-    };
+    document.getElementById('btn-unfocus').onclick = () => stepOutFocus();
 
     document.getElementById('btn-theme').onclick = () => {
       const root = document.documentElement;
@@ -722,7 +1062,6 @@
       .then(r => r.json())
       .then(data => { snapshot = data; render(); connectSSE(); })
       .catch(() => {
-        // Standalone fallback preview if opened directly as file://
         document.getElementById('conn-pill').className = 'live-pill offline';
         document.getElementById('conn-pill').textContent = '本地静态预览';
       });

@@ -31,11 +31,13 @@ flowchart TD
 
 ## Features
 
-- **Concentric Circular Module Map (Sunburst Disc)**: Automatically scans any loaded project into concentric rings—Project Core (center) → Top-Level Modules (inner ring) → Source Files (outer ring). Click any module sector to filter or inspect details.
-- **Three-Tier Change Collection**:
-  1. **Universal `SKILL.md` (`claim` & `report`)**: Works across Antigravity, Claude Code, Cursor, Codex, and Gemini CLI. Agents run a pre-edit `claim` check to avoid 🔴 Red zones *before* writing code.
-  2. **Zero-Config Git & Worktree Watcher**: Automatically detects uncommitted `git diff` hunks and linked `git worktree` branches—even manual edits in Vim/VS Code light up automatically.
-  3. **Optional Lifecycle Hook Bridge (`hooks/radar_hook.py`)**: Plug-and-play `PreToolUse` / `PostToolUse` hook script for automatic lighting and pre-write conflict warnings.
+- **Full-Repository `git ls-files` Indexing & `.radarignore` (v0.2.0)**: Indexes 1,500+ file repositories in <40ms without alphabetical truncation, automatically honoring `.gitignore`, `.radarignore`, and `--exclude`, plus built-in filtering for C++/ROS/colcon/Web build & log directories.
+- **Damped Concentric Sunburst + Adaptive LOD Clustering (v0.2.0)**: Uses `sqrt(count)` damped module angles so small core modules are never crushed by 400-file modules. Modified files (`🟢`/`🔵`/`🔴`) always pop out individually on the outer ring, while untouched files in huge modules fold cleanly into zoomable subdirectory clusters with instant file search.
+- **Exact Pre-Edit Line Prediction & Cross-Machine Alignment (v0.2.0)**:
+  1. **Universal `SKILL.md` & Hook Pre-Edit Snippet Lookup**: `hooks/radar_hook.py` pinpoints exact target line intervals *before* writing to disk by locating `Target`/`Edits`/`old_string` snippets (or diffing `Content` in memory), avoiding false whole-file RED locks.
+  2. **Cross-Machine LAN/SSH Sync (`Mac ↔ Remote Linux Server`)**: Normalizes paths relative to local Git root and computes `git diff -U0` locally on each client machine so edits across different machines align onto the exact same radar sector even before `git push`.
+  3. **TTL Auto-Decay & Post-Commit Auto-Clear**: Unclaimed pre-edit intents expire automatically, and committed/restored files return to idle without manual resets.
+  4. **C++ / Interface Contract Coupling Warnings**: Flags concurrent edits when a `.h`/`.hpp`/`.proto`/`.msg`/`.d.ts` interface file and its implementation or sibling module files are modified by different agents.
 - **Zero External Dependencies**: Runs out of the box with standard Python 3.8+ (`http.server`, `subprocess`, `difflib`) and a self-contained SVG/HTML5 web frontend.
 - **Built-in Multi-Agent Simulation Mode**: Test and preview 🟢 Green, 🔵 Blue, and 🔴 Red dynamics on any project with one click in the Web UI.
 
@@ -48,7 +50,11 @@ flowchart TD
 Point `radar.py` at any project directory you are working on:
 
 ```bash
+# Local machine
 python3 radar.py serve --project /path/to/your/project --port 7890
+
+# Or on a shared remote dev server (e.g. 192.168.50.122) monitoring both local & remote agents
+python3 radar.py serve --project /path/to/your/project --host 0.0.0.0 --port 7890 --exclude "Log,outputs,thirty_party"
 ```
 
 Open **http://localhost:7890** in your browser (or inside your IDE's side-pane browser).

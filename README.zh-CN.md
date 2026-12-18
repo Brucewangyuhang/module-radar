@@ -17,8 +17,9 @@
 将状态中心设计为一个轻量的本地 Web 服务（默认 `http://localhost:7890`），配合所有主流 Agent 通用的 `SKILL.md` 与 Git 扫描器，即可像**机场空管塔台**一样汇总所有来源的代码改动：
 
 1. **跨软件通用 `SKILL.md`（主动申报 + 事前避让）**：Agent 准备改文件前执行 `claim` 预检行号，若撞上其他 Agent 的活跃修改区，立即收到 🔴 冲突提示并主动避让；修改完成后执行 `report` 打卡。
-2. **Git Diff + 多 Worktree 自动监听（零配置兜底）**：即使某个编辑器没有接入 Skill（甚至是你手动保存代码），后台也会自动扫描本地 `git diff` 以及所有关联 `git worktree` 分支的改动行号，自动合并到同一张圆盘上。
-3. **可选生命周期 Hook 桥接（`hooks/radar_hook.py`）**：支持 `PreToolUse` / `PostToolUse` 钩子的工具可实现 100% 无感自动点亮与红色冲突写入前拦截。
+2. **Git Diff + 多 Worktree 全量无截断监听（v0.2.0 升级）**：基于 `git ls-files` 毫秒级索引数千文件的超大型仓库（原生遵循 `.gitignore` 与 `.radarignore`），采用 `sqrt` 阻尼圆盘角度与子目录 LOD 自适应折叠，既不漏掉任何模块，又保证发生改动的文件 100% 独立高亮弹出。
+3. **跨机器双端同步 + 落盘前精确行号预测（`hooks/radar_hook.py` v0.2.0）**：在 `PreToolUse` 落盘前自动反查 `Target` / `Edits` / `old_string` 在原文件中的精确行区间（彻底告别整文件误报红灯）；客户端本地自动对齐 Git 相对路径与 `git diff`，完美支持 **本地 Mac IDE + 远程 Linux 开发机（如 `0.0.0.0:7890`）** 跨机器汇总到同一张圆盘。
+4. **TTL 自动消退 + C++ 头文件/接口契约耦合提示**：提交（`git commit`）或超时后自动熄灯归零；针对 `.h` / `.hpp` / `.proto` / `.msg` / `.d.ts` 接口变更自动发出跨文件编译耦合预警。
 
 ---
 
@@ -29,7 +30,11 @@
 无需安装任何 `pip` 或 `npm` 依赖（仅需 Python 3.8+）：
 
 ```bash
+# 本机启动
 python3 radar.py serve --project /你的项目路径 --port 7890
+
+# 远程开发机常驻启动（同时接收本机与远程多 Agent 上报，可通过 MODULE_RADAR_URL 指向该地址）
+python3 radar.py serve --project /你的项目路径 --host 0.0.0.0 --port 7890 --exclude "Log,outputs,thirty_party"
 ```
 
 在浏览器（或 IDE 右侧内嵌浏览器面板）打开 **http://localhost:7890** 即可看到当前项目的实时圆盘模块雷达（页面内置**「多 Agent 模拟演示」**开关，一键体验红/蓝/绿动态切换）。
