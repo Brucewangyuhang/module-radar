@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Module Radar · 圆盘模块冲突雷达</title>
+  <style>
+    :root[data-theme="dark"] {
+      --bg: #0b0f17;
+      --panel: #131a27;
+      --panel-alt: #182132;
+      --border: #25324a;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --sector-idle: #172030;
+      --sector-idle-stroke: #2a3954;
+      --accent: #6366f1;
+    }
+    :root[data-theme="light"] {
+      --bg: #f4f6fb;
+      --panel: #ffffff;
+      --panel-alt: #f8fafd;
+      --border: #dce3ef;
+      --text: #162033;
+      --muted: #61718a;
+      --sector-idle: #eef2f9;
+      --sector-idle-stroke: #cbd5e6;
+      --accent: #4f46e5;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: rgba(34, 197, 94, 0.14);
+      color: #22c55e;
+      border: 1px solid rgba(34, 197, 94, 0.35);
+    }
+    .live-pill.offline {
+      background: rgba(239, 68, 68, 0.14);
+      color: #ef4444;
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    button {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    button:hover { border-color: var(--accent); }
+    button.active-demo {
+      background: rgba(99, 102, 241, 0.18);
+      border-color: #6366f1;
+      color: #818cf8;
+    }
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-right: 6px;
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 5px;
+    }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(340px, 1.15fr) minmax(320px, 0.85fr);
+      gap: 18px;
+      padding: 18px 20px;
+      max-width: 1440px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    @media (max-width: 920px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .radar-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .agent-bar {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 12px;
+      margin-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+    .agent-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .chip {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      cursor: pointer;
+      user-select: none;
+    }
+    .chip.muted { opacity: 0.42; text-decoration: line-through; }
+    #radar-svg {
+      width: 100%;
+      max-width: 520px;
+      height: auto;
+      aspect-ratio: 1 / 1;
+      user-select: none;
+    }
+    .sector-path {
+      cursor: pointer;
+      transition: fill 0.2s ease, stroke 0.2s ease, opacity 0.16s ease;
+    }
+    .sector-path:hover { opacity: 0.85; }
+    @keyframes pulseConflict {
+      0%, 100% { filter: drop-shadow(0 0 2px rgba(239, 68, 68, 0.35)); }
+      50% { filter: drop-shadow(0 0 10px rgba(239, 68, 68, 0.9)); }
+    }
+    .conflict-pulse { animation: pulseConflict 1.7s ease-in-out infinite; }
+    .side-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .badge {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .badge-none { border: 1px solid var(--border); color: var(--muted); }
+    .badge-green { background: rgba(34, 197, 94, 0.16); color: #22c55e; border: 1px solid rgba(34, 197, 94, 0.4); }
+    .badge-blue { background: rgba(59, 130, 246, 0.18); color: #3b82f6; border: 1px solid rgba(59, 130, 246, 0.45); }
+    .badge-red { background: rgba(239, 68, 68, 0.18); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.5); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .edit-row {
+      padding: 10px;
+      border-radius: 8px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      margin-top: 8px;
+      font-size: 12.5px;
+    }
+    .range-track {
+      position: relative;
+      height: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      margin-top: 8px;
+      overflow: hidden;
+    }
+    .range-seg {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      border-radius: 4px;
+    }
+    .timeline-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 270px;
+      overflow-y: auto;
+      margin-top: 10px;
+    }
+    .tl-item {
+      font-size: 12px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: var(--panel-alt);
+      border-left: 3px solid var(--border);
+    }
+    .tl-item.red { border-left-color: #ef4444; }
+    .tl-item.blue { border-left-color: #3b82f6; }
+    .tl-item.green { border-left-color: #22c55e; }
+    #tooltip {
+      position: fixed;
+      pointer-events: none;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      display: none;
+      z-index: 50;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="brand-title">🎯 Module Radar</span>
+      <span id="project-badge" class="mono" style="font-size:12.5px;color:var(--muted);">loading...</span>
+      <span id="conn-pill" class="live-pill">● 实时连接</span>
+    </div>
+    <div class="toolbar">
+      <div class="legend">
+        <span><i class="dot" style="background:#22c55e"></i>无冲突(绿)</span>
+        <span><i class="dot" style="background:#3b82f6"></i>兼容修改(蓝)</span>
+        <span><i class="dot" style="background:#ef4444"></i>冲突告警(红)</span>
+      </div>
+      <button id="btn-demo">⚡ 模拟多 Agent 冲突演示</button>
+      <button id="btn-reset">清空上报</button>
+      <button id="btn-theme">☀️/🌙</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card radar-stage">
+      <div class="agent-bar">
+        <div class="agent-chips" id="agent-chips">
+          <span style="color:var(--muted)">等待 Agent 动态...</span>
+        </div>
+        <button id="btn-unfocus" style="display:none;padding:3px 9px;font-size:12px;">↩ 返回全盘视图</button>
+      </div>
+      <svg id="radar-svg" viewBox="0 0 540 540"></svg>
+      <div style="font-size:12px;color:var(--muted);margin-top:6px;">
+        提示：点击外环文件查看行级对比 · 双击内环模块聚焦放大该模块
+      </div>
+    </section>
+
+    <section class="side-stack">
+      <div class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div id="insp-title" class="mono" style="font-size:14px;font-weight:700;word-break:break-all;">请选择扇区</div>
+          <span id="insp-badge" class="badge badge-none">未修改</span>
+        </div>
+        <p id="insp-desc" style="font-size:12.5px;color:var(--muted);margin-top:8px;line-height:1.5;"></p>
+        <div id="insp-track-wrap" style="margin-top:10px;"></div>
+        <div id="insp-edits" style="margin-top:8px;"></div>
+      </div>
+
+      <div class="card" style="flex:1;">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <span style="font-size:13.5px;font-weight:600;">实时修改动态流 (Timeline)</span>
+          <span id="summary-counts" style="font-size:12px;color:var(--muted);"></span>
+        </div>
+        <div class="timeline-list" id="timeline-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="tooltip"></div>
+
+  <script>
+    let snapshot = null;
+    let hiddenAgents = new Set();
+    let focusedModuleId = null;
+    let selected = { type: null, id: null };
+
+    const COLORS = {
+      none: { fill: 'var(--sector-idle)', stroke: 'var(--sector-idle-stroke)', badge: 'badge-none', label: '⚪ 未修改' },
+      green: { fill: 'rgba(34, 197, 94, 0.24)', stroke: '#22c55e', badge: 'badge-green', label: '🟢 无冲突 (独占)' },
+      blue: { fill: 'rgba(59, 130, 246, 0.26)', stroke: '#3b82f6', badge: 'badge-blue', label: '🔵 兼容修改' },
+      red: { fill: 'rgba(239, 68, 68, 0.30)', stroke: '#ef4444', badge: 'badge-red', label: '🔴 冲突告警' }
+    };
+
+    function evalFilteredFile(file) {
+      const edits = (file.edits || []).filter(e => !hiddenAgents.has(e.agent));
+      if (edits.length === 0) return { state: 'none', edits: [], conflicts: [] };
+      const agents = [...new Set(edits.map(e => e.agent))];
+      if (agents.length === 1) return { state: 'green', edits, conflicts: [] };
+
+      const conflicts = [];
+      for (let i = 0; i < edits.length; i++) {
+        for (let j = i + 1; j < edits.length; j++) {
+          if (edits[i].agent === edits[j].agent) continue;
+          for (const r1 of edits[i].ranges) {
+            for (const r2 of edits[j].ranges) {
+              if (Math.max(r1[0], r2[0]) <= Math.min(r1[1], r2[1])) {
+                conflicts.push({
+                  agent_a: edits[i].agent,
+                  agent_b: edits[j].agent,
+                  overlap: [Math.max(r1[0], r2[0]), Math.min(r1[1], r2[1])]
+                });
+              }
+            }
+          }
+        }
+      }
+      return { state: conflicts.length > 0 ? 'red' : 'blue', edits, conflicts };
+    }
+
+    function evalFilteredModule(modId, files) {
+      const children = files.filter(f => f.module === modId);
+      const evals = children.map(evalFilteredFile);
+      const agents = [...new Set(evals.flatMap(ev => ev.edits.map(e => e.agent)))];
+      if (agents.length === 0) return { state: 'none', agents };
+      if (evals.some(ev => ev.state === 'red')) return { state: 'red', agents };
+      if (evals.some(ev => ev.state === 'blue') || agents.length >= 2) return { state: 'blue', agents };
+      return { state: 'green', agents };
+    }
+
+    function polar(cx, cy, r, deg) {
+      const rad = ((deg - 90) * Math.PI) / 180;
+      return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+    }
+
+    function arcPath(cx, cy, rIn, rOut, startDeg, endDeg) {
+      const span = endDeg - startDeg;
+      if (span >= 359.9) {
+        return `M ${cx} ${cy - rOut} A ${rOut} ${rOut} 0 1 1 ${cx - 0.01} ${cy - rOut} Z ` +
+               `M ${cx} ${cy - rIn} A ${rIn} ${rIn} 0 1 0 ${cx - 0.01} ${cy - rIn} Z`;
+      }
+      const pad = Math.min(1.2, span * 0.12);
+      const s = startDeg + pad / 2;
+      const e = endDeg - pad / 2;
+      const [x1, y1] = polar(cx, cy, rOut, s);
+      const [x2, y2] = polar(cx, cy, rOut, e);
+      const [x3, y3] = polar(cx, cy, rIn, e);
+      const [x4, y4] = polar(cx, cy, rIn, s);
+      const large = e - s > 180 ? 1 : 0;
+      return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${rOut} ${rOut} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} ` +
+             `L ${x3.toFixed(2)} ${y3.toFixed(2)} A ${rIn} ${rIn} 0 ${large} 0 ${x4.toFixed(2)} ${y4.toFixed(2)} Z`;
+    }
+
+    function fmtRanges(ranges) {
+      return (ranges || []).map(([s, e]) => e >= 999999 ? '全文' : (s === e ? `L${s}` : `L${s}-${e}`)).join(', ');
+    }
+
+    function render() {
+      if (!snapshot) return;
+      document.getElementById('project-badge').textContent = `${snapshot.project_name} (${snapshot.files.length} files)`;
+      const demoBtn = document.getElementById('btn-demo');
+      demoBtn.classList.toggle('active-demo', !!snapshot.demo_active);
+      demoBtn.textContent = snapshot.demo_active ? '⚡ 演示模式运行中 (点击关闭)' : '⚡ 模拟多 Agent 冲突演示';
+
+      // Auto-select hottest file initially
+      if (!selected.id && snapshot.files.length > 0) {
+        const hot = snapshot.files.find(f => f.state === 'red') ||
+                    snapshot.files.find(f => f.state === 'blue') ||
+                    snapshot.files.find(f => f.state === 'green') ||
+                    snapshot.files[0];
+        selected = { type: 'file', id: hot.path };
+      }
+
+      // Agent filter chips
+      const chipsEl = document.getElementById('agent-chips');
+      if (!snapshot.agents || snapshot.agents.length === 0) {
+        chipsEl.innerHTML = `<span style="color:var(--muted)">暂无活跃修改 · 可点击右上角「模拟多 Agent 冲突演示」体验</span>`;
+      } else {
+        chipsEl.innerHTML = `<span style="color:var(--muted);margin-right:4px;">活跃源:</span>` +
+          snapshot.agents.map(ag => {
+            const muted = hiddenAgents.has(ag.id) ? 'muted' : '';
+            const dotColor = ag.conflicts > 0 ? '#ef4444' : '#22c55e';
+            return `<span class="chip ${muted}" data-ag="${ag.id}">
+              <i class="dot" style="background:${dotColor}"></i>${ag.id} (${ag.files})
+            </span>`;
+          }).join('');
+        chipsEl.querySelectorAll('.chip').forEach(el => {
+          el.onclick = () => {
+            const id = el.getAttribute('data-ag');
+            if (hiddenAgents.has(id)) hiddenAgents.delete(id);
+            else hiddenAgents.add(id);
+            render();
+          };
+        });
+      }
+
+      document.getElementById('btn-unfocus').style.display = focusedModuleId ? 'inline-block' : 'none';
+
+      // Filter modules/files by focus
+      const visibleModules = focusedModuleId
+        ? snapshot.modules.filter(m => m.id === focusedModuleId)
+        : snapshot.modules;
+      const visibleFiles = focusedModuleId
+        ? snapshot.files.filter(f => f.module === focusedModuleId)
+        : snapshot.files;
+
+      const totalFiles = Math.max(1, visibleFiles.length);
+      const cx = 270, cy = 270;
+      let curDeg = 0;
+      let svgHtml = '';
+
+      visibleModules.forEach(mod => {
+        const modFiles = visibleFiles.filter(f => f.module === mod.id);
+        if (modFiles.length === 0) return;
+        const modSpan = (modFiles.length / totalFiles) * 360;
+        const modStart = curDeg;
+        const modEnd = curDeg + modSpan;
+        const mst = evalFilteredModule(mod.id, visibleFiles);
+        const mcol = COLORS[mst.state];
+        const isModSel = selected.type === 'module' && selected.id === mod.id;
+
+        const mPath = arcPath(cx, cy, 78, 152, modStart, modEnd);
+        const midMod = (modStart + modEnd) / 2;
+        const [mlx, mly] = polar(cx, cy, 115, midMod);
+        const showModLabel = modSpan >= 14;
+        const shortMod = mod.label.length > 10 ? mod.label.slice(0, 9) + '…' : mod.label;
+
+        svgHtml += `<g class="mod-node ${mst.state === 'red' ? 'conflict-pulse' : ''}" data-id="${mod.id}" data-tip="模块: ${mod.id} (${modFiles.length} 文件)">
+          <path d="${mPath}" fill="${mcol.fill}" stroke="${mcol.stroke}" stroke-width="${isModSel ? 2.8 : 1.4}" fill-rule="evenodd" class="sector-path"/>
+          ${showModLabel ? `<text x="${mlx.toFixed(1)}" y="${mly.toFixed(1)}" fill="var(--text)" font-size="12.5" font-weight="600" text-anchor="middle" dominant-baseline="central" pointer-events="none">${shortMod}</text>` : ''}
+        </g>`;
+
+        let fDeg = modStart;
+        const fSpan = modSpan / modFiles.length;
+        modFiles.forEach(file => {
+          const fStart = fDeg;
+          const fEnd = fDeg + fSpan;
+          const fst = evalFilteredFile(file);
+          const fcol = COLORS[fst.state];
+          const isFileSel = selected.type === 'file' && selected.id === file.path;
+          const fPath = arcPath(cx, cy, 158, 250, fStart, fEnd);
+
+          const fMid = (fStart + fEnd) / 2;
+          const [flx, fly] = polar(cx, cy, 204, fMid);
+          const showFileLabel = fSpan >= 7.5;
+          let rot = fMid - 90;
+          if (fMid > 180) rot = fMid + 90;
+          const baseName = file.label.replace(/\.[^.]+$/, '');
+          const shortFile = baseName.length > 11 ? baseName.slice(0, 10) + '…' : baseName;
+          const labelTransform = totalFiles > 14 ? `transform="rotate(${rot.toFixed(1)} ${flx.toFixed(1)} ${fly.toFixed(1)})"` : '';
+
+          svgHtml += `<g class="file-node ${fst.state === 'red' ? 'conflict-pulse' : ''}" data-path="${file.path}" data-tip="${file.path} · ${fcol.label}">
+            <path d="${fPath}" fill="${fcol.fill}" stroke="${fcol.stroke}" stroke-width="${isFileSel ? 2.8 : 1.2}" fill-rule="evenodd" class="sector-path"/>
+            ${showFileLabel ? `<text x="${flx.toFixed(1)}" y="${fly.toFixed(1)}" ${labelTransform} fill="var(--text)" font-size="12" text-anchor="middle" dominant-baseline="central" pointer-events="none">${shortFile}</text>` : ''}
+          </g>`;
+          fDeg = fEnd;
+        });
+
+        curDeg = modEnd;
+      });
+
+      // Aggregate counts for center core
+      const allEvals = snapshot.files.map(evalFilteredFile);
+      const reds = allEvals.filter(e => e.state === 'red').length;
+      const blues = allEvals.filter(e => e.state === 'blue').length;
+      const greens = allEvals.filter(e => e.state === 'green').length;
+      const coreStroke = reds > 0 ? '#ef4444' : (blues > 0 ? '#3b82f6' : (greens > 0 ? '#22c55e' : 'var(--border)'));
+      const coreStatus = reds > 0 ? `${reds} 处冲突` : (blues > 0 ? `${blues} 处协同` : (greens > 0 ? `${greens} 处修改` : '空闲待命'));
+
+      svgHtml += `<g id="core-node" style="cursor:pointer;">
+        <circle cx="${cx}" cy="${cy}" r="68" fill="var(--panel-alt)" stroke="${coreStroke}" stroke-width="2.4" />
+        <text x="${cx}" y="${cy - 12}" fill="var(--muted)" font-size="12" text-anchor="middle" dominant-baseline="central">${focusedModuleId ? '聚焦模块' : 'PROJECT'}</text>
+        <text x="${cx}" y="${cy + 8}" fill="var(--text)" font-size="14" font-weight="700" text-anchor="middle" dominant-baseline="central">${coreStatus}</text>
+      </g>`;
+
+      const svg = document.getElementById('radar-svg');
+      svg.innerHTML = svgHtml;
+
+      const tip = document.getElementById('tooltip');
+      svg.querySelectorAll('[data-tip]').forEach(g => {
+        g.addEventListener('mousemove', ev => {
+          tip.style.display = 'block';
+          tip.style.left = (ev.clientX + 12) + 'px';
+          tip.style.top = (ev.clientY + 12) + 'px';
+          tip.textContent = g.getAttribute('data-tip');
+        });
+        g.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+      });
+
+      svg.querySelectorAll('.file-node').forEach(g => {
+        g.addEventListener('click', () => {
+          selected = { type: 'file', id: g.getAttribute('data-path') };
+          render();
+        });
+      });
+
+      svg.querySelectorAll('.mod-node').forEach(g => {
+        g.addEventListener('click', () => {
+          selected = { type: 'module', id: g.getAttribute('data-id') };
+          render();
+        });
+        g.addEventListener('dblclick', () => {
+          const id = g.getAttribute('data-id');
+          focusedModuleId = (focusedModuleId === id) ? null : id;
+          render();
+        });
+      });
+
+      document.getElementById('core-node').onclick = () => {
+        if (focusedModuleId) {
+          focusedModuleId = null;
+          render();
+        }
+      };
+
+      document.getElementById('summary-counts').textContent =
+        `🔴 ${reds} · 🔵 ${blues} · 🟢 ${greens}`;
+
+      renderInspector();
+      renderTimeline();
+    }
+
+    function renderInspector() {
+      const titleEl = document.getElementById('insp-title');
+      const badgeEl = document.getElementById('insp-badge');
+      const descEl = document.getElementById('insp-desc');
+      const trackWrap = document.getElementById('insp-track-wrap');
+      const editsEl = document.getElementById('insp-edits');
+
+      if (selected.type === 'module') {
+        const mod = snapshot.modules.find(m => m.id === selected.id);
+        if (!mod) return;
+        const mst = evalFilteredModule(mod.id, snapshot.files);
+        const col = COLORS[mst.state];
+        titleEl.textContent = `模块: ${mod.id}/`;
+        badgeEl.className = 'badge ' + col.badge;
+        badgeEl.textContent = col.label;
+        trackWrap.innerHTML = '';
+        descEl.textContent = mst.state === 'red'
+          ? '该模块内存在多 Agent 行区间重叠冲突，请优先协调下方标红文件。'
+          : (mst.state === 'blue'
+            ? '多个 Agent 正在该模块内协同工作（跨不同子文件或隔离行区间），当前兼容。'
+            : (mst.state === 'green' ? '单个 Agent 正在修改该模块。' : '该模块暂无活跃改动。'));
+
+        const children = snapshot.files.filter(f => f.module === mod.id);
+        editsEl.innerHTML = children.map(f => {
+          const fst = evalFilteredFile(f);
+          return `<div class="edit-row" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;" onclick="selectFile('${f.path}')">
+            <span class="mono">${f.path}</span>
+            <span class="badge ${COLORS[fst.state].badge}">${COLORS[fst.state].label}</span>
+          </div>`;
+        }).join('');
+        return;
+      }
+
+      const file = snapshot.files.find(f => f.path === selected.id) || snapshot.files[0];
+      if (!file) return;
+      const fst = evalFilteredFile(file);
+      const col = COLORS[fst.state];
+      titleEl.textContent = file.path;
+      badgeEl.className = 'badge ' + col.badge;
+      badgeEl.textContent = col.label;
+
+      if (fst.state === 'none') {
+        descEl.textContent = `文件总计约 ${file.total_lines} 行，当前无任何活跃 Agent 修改。`;
+        trackWrap.innerHTML = '';
+        editsEl.innerHTML = '';
+        return;
+      }
+
+      if (fst.state === 'green') {
+        descEl.textContent = '当前仅单个 Agent 独占修改此文件，无合并冲突风险。';
+      } else if (fst.state === 'blue') {
+        descEl.textContent = '多个 Agent 同时修改此文件，但行区间完全隔离（无重叠碰撞，可自动合并）。';
+      } else {
+        const ovText = fst.conflicts.map(c => `L${c.overlap[0]}-${c.overlap[1]} (${c.agent_a} vs ${c.agent_b})`).join('；');
+        descEl.textContent = `检测到高危行重叠碰撞：${ovText}！建议后进入的 Agent 暂停或切换模块。`;
+      }
+
+      // Visual line-range bar
+      const maxLine = Math.max(
+        file.total_lines || 100,
+        ...fst.edits.flatMap(e => e.ranges.map(r => r[1] >= 999999 ? (file.total_lines || 100) : r[1]))
+      );
+      const palette = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24'];
+      let segsHtml = '';
+      fst.edits.forEach((ed, idx) => {
+        const c = palette[idx % palette.length];
+        ed.ranges.forEach(([s, e]) => {
+          const endVal = e >= 999999 ? maxLine : e;
+          const left = ((s - 1) / maxLine) * 100;
+          const width = Math.max(2, ((endVal - s + 1) / maxLine) * 100);
+          segsHtml += `<div class="range-seg" style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%;background:${c};opacity:0.75;" title="${ed.agent}: L${s}-${endVal}"></div>`;
+        });
+      });
+      fst.conflicts.forEach(cf => {
+        const [s, e] = cf.overlap;
+        const endVal = e >= 999999 ? maxLine : e;
+        const left = ((s - 1) / maxLine) * 100;
+        const width = Math.max(2.5, ((endVal - s + 1) / maxLine) * 100);
+        segsHtml += `<div class="range-seg" style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%;background:#ef4444;" title="冲突重叠 L${s}-${endVal}"></div>`;
+      });
+
+      trackWrap.innerHTML = `
+        <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);">
+          <span>文件行区间分布 (L1)</span><span>(L${maxLine})</span>
+        </div>
+        <div class="range-track">${segsHtml}</div>
+      `;
+
+      editsEl.innerHTML = fst.edits.map((ed, idx) => `
+        <div class="edit-row">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <strong style="color:${palette[idx % palette.length]}">${ed.agent}</strong>
+            <span class="mono" style="font-size:12px;">${fmtRanges(ed.ranges)} · ${ed.mode}</span>
+          </div>
+          <div style="color:var(--muted);margin-top:4px;">${ed.summary || ''}</div>
+        </div>
+      `).join('');
+    }
+
+    window.selectFile = function(path) {
+      selected = { type: 'file', id: path };
+      render();
+    };
+
+    function renderTimeline() {
+      const list = document.getElementById('timeline-list');
+      const items = snapshot.timeline || [];
+      if (items.length === 0) {
+        list.innerHTML = `<div style="font-size:12px;color:var(--muted);">等待修改事件上报或 Git 工作区变更...</div>`;
+        return;
+      }
+      list.innerHTML = items.map(it => `
+        <div class="tl-item ${it.level}">
+          <div style="display:flex;justify-content:space-between;color:var(--muted);">
+            <span><strong style="color:var(--text)">${it.agent}</strong> · ${it.action}</span>
+            <span class="mono">${it.time}</span>
+          </div>
+          <div class="mono" style="margin-top:3px;">${it.file}</div>
+          <div style="color:var(--muted);margin-top:2px;">${it.detail}</div>
+        </div>
+      `).join('');
+    }
+
+    async function postJson(path, body = {}) {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      return res.json();
+    }
+
+    document.getElementById('btn-demo').onclick = async () => {
+      const next = !(snapshot && snapshot.demo_active);
+      await postJson('/api/demo', { enabled: next });
+    };
+
+    document.getElementById('btn-reset').onclick = async () => {
+      selected = { type: null, id: null };
+      await postJson('/api/reset');
+    };
+
+    document.getElementById('btn-unfocus').onclick = () => {
+      focusedModuleId = null;
+      render();
+    };
+
+    document.getElementById('btn-theme').onclick = () => {
+      const root = document.documentElement;
+      root.setAttribute('data-theme', root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    };
+
+    function connectSSE() {
+      const pill = document.getElementById('conn-pill');
+      const es = new EventSource('/api/events');
+      es.onopen = () => {
+        pill.className = 'live-pill';
+        pill.textContent = '● 实时连接';
+      };
+      es.onmessage = ev => {
+        snapshot = JSON.parse(ev.data);
+        render();
+      };
+      es.onerror = () => {
+        pill.className = 'live-pill offline';
+        pill.textContent = '○ 重连中...';
+      };
+    }
+
+    fetch('/api/state')
+      .then(r => r.json())
+      .then(data => { snapshot = data; render(); connectSSE(); })
+      .catch(() => {
+        // Standalone fallback preview if opened directly as file://
+        document.getElementById('conn-pill').className = 'live-pill offline';
+        document.getElementById('conn-pill').textContent = '本地静态预览';
+      });
+  </script>
+</body>
+</html>
