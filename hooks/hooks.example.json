@@ -1,0 +1,28 @@
+{
+  "module-radar-bridge": {
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file|Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /path/to/module-radar/hooks/radar_hook.py",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file|Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /path/to/module-radar/hooks/radar_hook.py",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}
